@@ -1,0 +1,11 @@
+# Fountain v2.2 Server (server/ + fountain_proto/ + run_server.py)
+# Die HMAC-Authentisierung nutzt nur die Standardbibliothek (hmac/hashlib);
+# der Firmware-HTTP-Server ebenfalls (http.server). Einzige Laufzeit-Abhängigkeit
+# ist die WebSocket-Bibliothek.
+websockets==12.0
+
+# Admin-Weboberflaeche (Login + RPC-Buttons), asyncio-nativ im selben Loop.
+aiohttp>=3.9
+
+# Nur für die Tests:
+pytest>=8.0

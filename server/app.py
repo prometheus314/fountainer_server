@@ -1,0 +1,196 @@
+# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
+#
+# This source code is proprietary. No license is granted to use, copy,
+# modify, merge, publish, distribute, sublicense, and/or sell copies of
+# this software without prior written permission from the copyright holder.
+#
+# For licensing inquiries, contact: info@melowsyne.com
+
+"""FountainAppServer — application layer on top of the fountain_proto framework.
+
+Combines:
+  * `FountainServer` (WebSocket v2.2, handshake, HMAC signing/verification),
+  * `FirmwareStore` + `FirmwareHTTPServer` (OTA from FIRMWARE_UPDATES),
+  * telemetry recording (dp_report / heartbeat / device_alert / ota_status),
+  * a control API (`command` / `dp_write` / `dp_read`) that sends signed
+    server->device messages.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Optional
+
+from fountain_proto import DeviceRegistry, FountainServer
+from fountain_proto.catalog import STATE_LABELS
+
+from .http_firmware import FirmwareHTTPServer
+from .ota import FirmwareStore
+from .web import AdminWeb
+
+LOG = logging.getLogger("fountain.app")
+
+
+class FountainAppServer:
+    def __init__(self, registry: DeviceRegistry, firmware_dir: str | Path, *,
+                 ws_host: str = "0.0.0.0", ws_port: int = 8443,
+                 http_host: str = "0.0.0.0", http_port: int = 8080,
+                 public_host: str = "127.0.0.1", public_port: Optional[int] = None,
+                 ssl_context=None, auth_scope: str = "control",
+                 mandatory_ota: bool = False,
+                 web_enabled: bool = True, web_host: str = "0.0.0.0",
+                 web_port: int = 8010, admin_user: str = "admin",
+                 admin_password: str = "admin"):
+        self.registry = registry
+        self.firmware = FirmwareStore(firmware_dir)
+        self.srv = FountainServer(registry, ssl_context=ssl_context,
+                                  host=ws_host, port=ws_port, auth_scope=auth_scope)
+        self.http = FirmwareHTTPServer(self.firmware.directory,
+                                       host=http_host, port=http_port)
+        self.public_host = public_host
+        self._public_port = public_port  # None -> actually bound http port
+        self.mandatory_ota = mandatory_ota
+
+        # Admin web interface (login + RPC buttons), same asyncio loop.
+        self.web = AdminWeb(self, username=admin_user, password=admin_password,
+                            host=web_host, port=web_port) if web_enabled else None
+
+        # Shadow state per device (latest telemetry/status) — for dashboard/tests.
+        self.device_state: dict[str, dict[str, Any]] = {}
+
+        # Register protocol hooks.
+        self.srv.on_ota_check(self._on_ota_check)
+        self.srv.on("dp_report", self._on_dp_report)
+        self.srv.on("heartbeat", self._on_heartbeat)
+        self.srv.on("device_alert", self._on_alert)
+        self.srv.on("ota_status", self._on_ota_status)
+        self.srv.on_connect(self._on_connect)
+        self.srv.on_disconnect(self._on_disconnect)
+
+    # ---- URLs --------------------------------------------------------------
+    @property
+    def public_port(self) -> int:
+        return self._public_port if self._public_port is not None else self.http.bound_port
+
+    @property
+    def public_base_url(self) -> str:
+        return f"http://{self.public_host}:{self.public_port}"
+
+    def firmware_url(self, filename: str) -> str:
+        return f"{self.public_base_url}/{filename}"
+
+    # ---- State helpers -----------------------------------------------------
+    def _state(self, device_id: str) -> dict[str, Any]:
+        return self.device_state.setdefault(device_id, {})
+
+    def event(self, device_id: str, text: str, level: str = "info") -> None:
+        """Write a status message into the device event buffer (for the UI box)."""
+        ev = self._state(device_id).setdefault("events", [])
+        ev.append({"t": time.strftime("%H:%M:%S"), "text": text, "level": level})
+        del ev[:-40]   # keep only the last 40
+
+    # ---- Protocol hooks ----------------------------------------------------
+    async def _on_connect(self, session, _msg) -> None:
+        LOG.info("Gerät %s verbunden (kid=%s, scope=%s)",
+                 session.device_id, session.kid, session.auth_scope)
+        self._state(session.device_id)["online"] = True
+        self.event(session.device_id, f"verbunden & authentisiert (kid={session.kid})", "ok")
+
+    async def _on_disconnect(self, session, _msg) -> None:
+        self._state(session.device_id)["online"] = False
+        self.event(session.device_id, "Verbindung getrennt (offline)", "warn")
+
+    async def _on_ota_check(self, session, msg) -> None:
+        """Answer the session proof: ota_available (signed) or ota_none."""
+        device_id = session.device_id
+        current = msg.get("current_version", "")
+        self._state(device_id)["fw_version"] = current
+        img = self.firmware.newer_than(current)
+        if img is None:
+            LOG.info("ota_check %s: aktuell auf %s, kein Update", device_id, current)
+            self.event(device_id, f"ota_check: aktuell auf {current}, kein Update")
+            await session.send("ota_none", in_reply_to=msg.get("msg_id"))
+            return
+        url = self.firmware_url(img.filename)
+        body = img.ota_available_body(url, mandatory=self.mandatory_ota)
+        LOG.info("ota_check %s: biete %s -> %s an (%d B, sha256=%s…)",
+                 device_id, current, img.version, img.size, img.sha256[:12])
+        self.event(device_id, f"OTA angeboten: {current} → {img.version} ({img.size} B)", "ok")
+        # ota_available is auth=control -> signed by the framework.
+        await session.send("ota_available", body, in_reply_to=msg.get("msg_id"))
+
+    async def _on_dp_report(self, session, msg) -> None:
+        dp = msg.get("dp", {}) or {}
+        self._state(session.device_id)["dp"] = dp
+        st = dp.get("Fon_Current_State")
+        LOG.info("dp_report %s: state=%s relay=%s p=%s",
+                 session.device_id, STATE_LABELS.get(st, st),
+                 dp.get("Fon_Relay_Output"), dp.get("Fon_Current_Pressure"))
+
+    async def _on_heartbeat(self, session, msg) -> None:
+        s = self._state(session.device_id)
+        s["uptime_s"] = msg.get("uptime_s")
+        s["fw_version"] = msg.get("fw_version", s.get("fw_version"))
+        s["fault_active"] = msg.get("fault_active", False)
+        LOG.debug("heartbeat %s: uptime=%ss fw=%s",
+                  session.device_id, msg.get("uptime_s"), msg.get("fw_version"))
+
+    async def _on_alert(self, session, msg) -> None:
+        LOG.warning("ALERT %s: %s/%s %s",
+                    session.device_id, msg.get("code"), msg.get("severity"),
+                    msg.get("detail", ""))
+        self._state(session.device_id).setdefault("alerts", []).append(msg)
+        self.event(session.device_id,
+                   f"ALERT {msg.get('code')}/{msg.get('severity')}: {msg.get('detail','')}",
+                   "warn" if msg.get("severity") != "critical" else "err")
+
+    async def _on_ota_status(self, session, msg) -> None:
+        LOG.info("ota_status %s: %s -> %s (%s%%) %s",
+                 session.device_id, msg.get("target_version"), msg.get("state"),
+                 msg.get("progress_pct", "?"), msg.get("error", ""))
+        self._state(session.device_id)["ota_status"] = msg
+        self.event(session.device_id,
+                   f"OTA {msg.get('target_version')}: {msg.get('state')}"
+                   + (f" ({msg.get('progress_pct')}%)" if msg.get("progress_pct") is not None else "")
+                   + (f" — {msg.get('error')}" if msg.get("error") else ""),
+                   "err" if msg.get("state") == "failed" else "info")
+
+    # ---- Control API (signed server->device messages) ----------------------
+    async def command(self, device_id: str, command: str, **kw) -> dict:
+        return await self.srv.command(device_id, command, **kw)
+
+    async def dp_write(self, device_id: str, dp: dict) -> dict:
+        return await self.srv.dp_write(device_id, dp)
+
+    async def dp_read(self, device_id: str, names: list[str]) -> dict:
+        return await self.srv.dp_read(device_id, names)
+
+    @property
+    def sessions(self):
+        return self.srv.sessions
+
+    # ---- Lifecycle ---------------------------------------------------------
+    @asynccontextmanager
+    async def serve(self):
+        self.http.start()
+        LOG.info("Firmware-HTTP auf http://%s:%d (Ordner %s)",
+                 self.http.host, self.http.bound_port, self.firmware.directory)
+        if self.web is not None:
+            await self.web.start()
+        try:
+            async with self.srv.serve():
+                imgs = self.firmware.list_images()
+                LOG.info("Bereit. %d Firmware-Image(s): %s",
+                         len(imgs), ", ".join(f"{i.filename}({i.version})" for i in imgs) or "—")
+                yield self
+        finally:
+            if self.web is not None:
+                await self.web.stop()
+            self.http.stop()
+
+    async def run_forever(self):
+        async with self.serve():
+            await asyncio.Future()
