@@ -12,3 +12,18 @@ FIRMWARE_UPDATES/*.bin
 # Local secrets
 .env
 *credentials.local*
+
+# --- Python build / coverage ---
+build/
+dist/
+.coverage
+.mypy_cache/
+.ruff_cache/
+
+# --- OS / editor cruft ---
+.DS_Store
+Thumbs.db
+*~
+*.swp
+.idea/
+.vscode/
