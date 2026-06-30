@@ -69,14 +69,14 @@ class FountainServer:
     # ---- Event callbacks (e.g. "dp_report", "device_alert", "heartbeat") ----
     def on(self, msg_type: str, cb: Callback) -> None:
         if msg_type not in M.META:
-            raise KeyError(f"unbekannter Nachrichtentyp: {msg_type}")
+            raise KeyError(f"unknown message type: {msg_type}")
         self._callbacks[msg_type] = cb
 
     # ---- Send to a connected device (signed, where necessary) ----------------
     def session(self, device_id: str) -> DeviceSession:
         s = self.sessions.get(device_id)
         if s is None:
-            raise KeyError(f"device {device_id} nicht verbunden")
+            raise KeyError(f"device {device_id} not connected")
         return s
 
     async def dp_read(self, device_id: str, names: list[str]) -> dict:
@@ -108,7 +108,7 @@ class FountainServer:
             await asyncio.sleep(WATCHDOG_INTERVAL_S)
             idle_ms = now_ms() - session.last_rx_ms
             if idle_ms > HEARTBEAT_TIMEOUT_MS:
-                LOG.warning("device %s: seit %.0fs keine Daten/Heartbeats -> offline",
+                LOG.warning("device %s: no data/heartbeats for %.0fs -> offline",
                             session.device_id, idle_ms / 1000)
                 return
 
@@ -145,7 +145,7 @@ class FountainServer:
         session = DeviceSession(ws, device, auth_scope=self.auth_scope,
                                 callbacks=self._callbacks)
         self.sessions[device_id] = session
-        LOG.info("device %s verbunden", device_id)
+        LOG.info("device %s connected", device_id)
         try:
             if await session.handshake():
                 cb = self._callbacks.get("__connect__")
@@ -184,7 +184,7 @@ class FountainServer:
                     if asyncio.iscoroutine(res):
                         await res
             else:
-                LOG.info("device %s: alte Session beendet (ersetzt) — kein Offline", device_id)
+                LOG.info("device %s: old session ended (replaced) — no offline", device_id)
 
     def on_connect(self, cb: Callback) -> None:
         """Called after a successful handshake (good for control sequences)."""

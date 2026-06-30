@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,16 +22,16 @@
 <body>
 <form method="post" action="/login">
   <h1>🌊 Fountain Admin</h1>
-  <label for="u">Benutzer</label>
+  <label for="u">Username</label>
   <input id="u" name="username" autocomplete="username" autofocus>
-  <label for="p">Passwort</label>
+  <label for="p">Password</label>
   <input id="p" name="password" type="password" autocomplete="current-password">
-  <button type="submit">Anmelden</button>
+  <button type="submit">Log in</button>
   <div class="err" id="err"></div>
 </form>
 <script>
   if (new URLSearchParams(location.search).has("error"))
-    document.getElementById("err").textContent = "Anmeldung fehlgeschlagen.";
+    document.getElementById("err").textContent = "Login failed.";
 </script>
 </body>
 </html>

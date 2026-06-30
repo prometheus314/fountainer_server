@@ -92,7 +92,7 @@ class Hello:
     def from_body(cls, d: dict) -> "Hello":
         for k in ['device_id', 'protocol_version', 'fw_version']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(device_id=d.get("device_id"), protocol_version=d.get("protocol_version"), fw_version=d.get("fw_version"), hw_rev=d.get("hw_rev"), boot_reason=d.get("boot_reason"), auth_schemes=d.get("auth_schemes"), auth_kids=d.get("auth_kids"), client_nonce=d.get("client_nonce"))
 
 
@@ -127,7 +127,7 @@ class HelloAck:
     def from_body(cls, d: dict) -> "HelloAck":
         for k in ['accepted', 'supported_protocols', 'server_ts']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(accepted=d.get("accepted"), supported_protocols=d.get("supported_protocols"), server_ts=d.get("server_ts"), reason=d.get("reason"), auth_required=d.get("auth_required"), auth_scheme=d.get("auth_scheme"), auth_scope=d.get("auth_scope"), auth_kid=d.get("auth_kid"), server_nonce=d.get("server_nonce"))
 
 
@@ -150,7 +150,7 @@ class ProtocolMismatch:
     def from_body(cls, d: dict) -> "ProtocolMismatch":
         for k in ['device_protocols', 'server_protocols', 'reason']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(device_protocols=d.get("device_protocols"), server_protocols=d.get("server_protocols"), reason=d.get("reason"))
 
 
@@ -171,7 +171,7 @@ class OtaCheck:
     def from_body(cls, d: dict) -> "OtaCheck":
         for k in ['current_version']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(current_version=d.get("current_version"), hw_rev=d.get("hw_rev"))
 
 
@@ -202,7 +202,7 @@ class OtaAvailable:
     def from_body(cls, d: dict) -> "OtaAvailable":
         for k in ['target_version', 'url', 'size', 'crc32', 'sha256', 'mandatory']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(target_version=d.get("target_version"), url=d.get("url"), size=d.get("size"), crc32=d.get("crc32"), sha256=d.get("sha256"), mandatory=d.get("mandatory"), max_attempts=d.get("max_attempts"))
 
 
@@ -262,7 +262,7 @@ class OtaStatus:
     def from_body(cls, d: dict) -> "OtaStatus":
         for k in ['target_version', 'state']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(target_version=d.get("target_version"), state=d.get("state"), attempt=d.get("attempt"), progress_pct=d.get("progress_pct"), error=d.get("error"), error_detail=d.get("error_detail"))
 
 
@@ -285,7 +285,7 @@ class Heartbeat:
     def from_body(cls, d: dict) -> "Heartbeat":
         for k in ['uptime_s', 'fw_version']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(uptime_s=d.get("uptime_s"), fw_version=d.get("fw_version"), fault_active=d.get("fault_active"))
 
 
@@ -308,7 +308,7 @@ class DpReport:
     def from_body(cls, d: dict) -> "DpReport":
         for k in ['seq', 'dp']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(seq=d.get("seq"), dp=d.get("dp"), unknown=d.get("unknown"))
 
 
@@ -327,7 +327,7 @@ class DpRead:
     def from_body(cls, d: dict) -> "DpRead":
         for k in ['names']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(names=d.get("names"))
 
 
@@ -346,7 +346,7 @@ class DpWrite:
     def from_body(cls, d: dict) -> "DpWrite":
         for k in ['dp']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(dp=d.get("dp"))
 
 
@@ -369,7 +369,7 @@ class DpWriteResult:
     def from_body(cls, d: dict) -> "DpWriteResult":
         for k in ['status']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(status=d.get("status"), errors=d.get("errors"), readback=d.get("readback"))
 
 
@@ -392,7 +392,7 @@ class Command:
     def from_body(cls, d: dict) -> "Command":
         for k in ['command']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(command=d.get("command"), target_state=d.get("target_state"), duration_steps=d.get("duration_steps"))
 
 
@@ -421,7 +421,7 @@ class CommandResult:
     def from_body(cls, d: dict) -> "CommandResult":
         for k in ['command', 'status']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(command=d.get("command"), status=d.get("status"), error=d.get("error"), error_detail=d.get("error_detail"), retry_after_s=d.get("retry_after_s"), readback=d.get("readback"))
 
 
@@ -444,7 +444,7 @@ class ErrorReport:
     def from_body(cls, d: dict) -> "ErrorReport":
         for k in ['status']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(status=d.get("status"), active_faults=d.get("active_faults"), log=d.get("log"))
 
 
@@ -473,7 +473,7 @@ class DeviceAlert:
     def from_body(cls, d: dict) -> "DeviceAlert":
         for k in ['code', 'severity']:
             if k not in d:
-                raise ValueError(f"%s: Pflichtfeld {k} fehlt" % cls.NAME)
+                raise ValueError(f"%s: required field {k} missing" % cls.NAME)
         return cls(code=d.get("code"), severity=d.get("severity"), datapoint=d.get("datapoint"), value=d.get("value"), threshold=d.get("threshold"), detail=d.get("detail"))
 
 

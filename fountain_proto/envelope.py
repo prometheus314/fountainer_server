@@ -30,7 +30,7 @@ def build_message(name: str, body: Optional[dict] = None, *,
                   ts: Optional[int] = None) -> dict:
     """Builds a complete message (without auth) from body + envelope fields."""
     if name not in M.META:
-        raise KeyError(f"unbekannter Nachrichtentyp: {name}")
+        raise KeyError(f"unknown message type: {name}")
     msg: dict[str, Any] = {"v": M.META[name]["wire"], "type": name,
                            "ts": ts if ts is not None else now_ms()}
     if serial is not None:

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,14 +30,14 @@
   input.num { width:5rem; }
   fieldset { border:1px solid var(--line); border-radius:8px; margin:.6rem 0 0; padding:.5rem .7rem; }
   legend { color:var(--mut); font-size:.75rem; padding:0 .3rem; text-transform:uppercase; letter-spacing:.03em; }
-  /* Datenpunkt-Felder */
+  /* Datapoint fields */
   .dpgrid { display:grid; grid-template-columns:1fr 1fr; gap:.4rem .8rem; }
   .dpf { background:var(--pan); border:1px solid var(--line); border-radius:8px; padding:.35rem .55rem; }
   .dpf .k { color:var(--mut); font-size:.68rem; text-transform:uppercase; letter-spacing:.03em; }
   .dpf .v { font-size:1rem; font-weight:600; }
   .dpf .v small { font-size:.7rem; color:var(--mut); font-weight:400; }
   .stale { color:#f87171; }
-  /* Statusbox */
+  /* Status box */
   .statusbox { background:#0b1220; border:1px solid var(--line); border-radius:8px;
                max-height:170px; overflow:auto; font-size:.76rem; padding:.3rem .5rem; }
   .ev { display:flex; gap:.5rem; padding:.12rem 0; border-bottom:1px solid #1c2740; }
@@ -51,7 +51,7 @@
 <body>
 <header>
   <h1>🌊 Fountain Admin</h1>
-  <div><span id="summary" class="fw"></span> &nbsp; <a href="/logout">Abmelden →</a></div>
+  <div><span id="summary" class="fw"></span> &nbsp; <a href="/logout">Log out →</a></div>
 </header>
 <main>
   <div id="firmware" class="fw" style="margin-bottom:1rem"></div>
@@ -59,33 +59,33 @@
 </main>
 
 <script>
-const STATE = {0:"Init",1:"Aus",2:"An",3:"Auto",4:"Manuell",5:"Störung"};
-// Anzeige-Metadaten je Datenpunkt: Label, Einheit, Nachkommastellen, Mapping
+const STATE = {0:"Init",1:"Off",2:"On",3:"Auto",4:"Manual",5:"Fault"};
+// Display metadata per datapoint: label, unit, decimals, mapping
 const DP_META = {
-  Fon_Current_Pressure: {label:"Druck", unit:"bar", dec:2},
-  Fon_Current_State:    {label:"Zustand", map:STATE},
-  Fon_Relay_Output:     {label:"Relais", bool:["aus","AN"]},
-  Fon_Run_Time:         {label:"Laufzeit", unit:"s"},
-  Fon_Remaining_Time:   {label:"Restzeit", unit:"s"},
-  Fon_Cycles_Total:     {label:"Zyklen"},
-  System_Temperature:   {label:"Chip-Temp", unit:"°C", dec:1},
-  System_RSSI:          {label:"WLAN-RSSI", unit:"dBm"},
-  System_Memory_Free:   {label:"Freier RAM", unit:"B"},
-  System_Flash_Free:    {label:"Freier Flash", unit:"B"},
-  System_Utilization:   {label:"CPU-Last", unit:"%"},
-  Device_SW_Version:    {label:"FW-Version"},
+  Fon_Current_Pressure: {label:"Pressure", unit:"bar", dec:2},
+  Fon_Current_State:    {label:"State", map:STATE},
+  Fon_Relay_Output:     {label:"Relay", bool:["off","ON"]},
+  Fon_Run_Time:         {label:"Run time", unit:"s"},
+  Fon_Remaining_Time:   {label:"Remaining", unit:"s"},
+  Fon_Cycles_Total:     {label:"Cycles"},
+  System_Temperature:   {label:"Chip temp", unit:"°C", dec:1},
+  System_RSSI:          {label:"WiFi RSSI", unit:"dBm"},
+  System_Memory_Free:   {label:"Free RAM", unit:"B"},
+  System_Flash_Free:    {label:"Free flash", unit:"B"},
+  System_Utilization:   {label:"CPU load", unit:"%"},
+  Device_SW_Version:    {label:"FW version"},
 };
-// Reihenfolge der angezeigten Felder
+// Order of displayed fields
 const DP_ORDER = ["Fon_Current_State","Fon_Current_Pressure","Fon_Relay_Output",
   "Fon_Run_Time","Fon_Remaining_Time","Fon_Cycles_Total",
   "System_Temperature","System_RSSI","System_Memory_Free","System_Flash_Free","System_Utilization"];
 const CMD = [
-  { cmd:"set_state", target:"On",     label:"Einschalten", cls:"pri" },
-  { cmd:"set_state", target:"Off",    label:"Ausschalten", cls:"" },
-  { cmd:"set_state", target:"Auto",   label:"Automatik",   cls:"" },
-  { cmd:"set_state", target:"Manual", label:"Manuell",     cls:"" },
-  { cmd:"restart",                    label:"Pumpenzyklus neu starten", cls:"warn" },
-  { cmd:"reboot",                     label:"Gerät neu starten (Reboot)", cls:"danger" },
+  { cmd:"set_state", target:"On",     label:"Turn on", cls:"pri" },
+  { cmd:"set_state", target:"Off",    label:"Turn off", cls:"" },
+  { cmd:"set_state", target:"Auto",   label:"Automatic", cls:"" },
+  { cmd:"set_state", target:"Manual", label:"Manual",    cls:"" },
+  { cmd:"restart",                    label:"Restart pump cycle", cls:"warn" },
+  { cmd:"reboot",                     label:"Restart device (reboot)", cls:"danger" },
 ];
 const WRITABLE = ["Fon_Max_On_Time","Fon_Min_On_Time","Fon_Report_Interval",
                   "Fon_Min_Pressure","Fon_Max_Pressure","Fon_Alert_High_Pressure"];
@@ -98,7 +98,7 @@ async function api(path, body){
 function showRes(el, r){
   const ok = r.status===200 && r.data.ok;
   el.className = "res " + (ok ? "ok":"bad");
-  el.textContent = ok ? ("OK: " + JSON.stringify(r.data.result)) : ("Fehler: " + (r.data.error || r.status));
+  el.textContent = ok ? ("OK: " + JSON.stringify(r.data.result)) : ("Error: " + (r.data.error || r.status));
 }
 async function sendCmd(did, cmd, el, extra={}){ showRes(el, await api("/api/command",{device_id:did,command:cmd,...extra})); }
 async function dpWrite(did, name, val, el){
@@ -122,14 +122,14 @@ function fmtDp(key, val){
 }
 function dpFields(dp){
   const keys = DP_ORDER.filter(k=>k in dp).concat(Object.keys(dp).filter(k=>!DP_ORDER.includes(k)));
-  if (!keys.length) return "<div class='meta'>— keine Datenpunkte empfangen —</div>";
+  if (!keys.length) return "<div class='meta'>— no datapoints received —</div>";
   return "<div class='dpgrid'>" + keys.map(k=>{
     const f = fmtDp(k, dp[k]);
     return `<div class="dpf"><div class="k">${f.label}</div><div class="v">${f.html}</div></div>`;
   }).join("") + "</div>";
 }
 function statusBox(events){
-  if (!events || !events.length) return "<div class='meta'>— keine Meldungen —</div>";
+  if (!events || !events.length) return "<div class='meta'>— no messages —</div>";
   return "<div class='statusbox'>" + events.slice().reverse().map(e=>
     `<div class="ev ${e.level||'info'}"><span class="t">${e.t}</span><span class="m">${e.text}</span></div>`
   ).join("") + "</div>";
@@ -141,28 +141,28 @@ function card(d){
   const dot = d.online ? "on" : "off";
   div.innerHTML = `
     <h2><span class="dot ${dot}"></span> ${d.device_id}</h2>
-    <div class="meta">${d.online ? (d.negotiated?"verbunden · authentisiert":"verbunden") : "offline"}
+    <div class="meta">${d.online ? (d.negotiated?"connected · authenticated":"connected") : "offline"}
       · fw ${d.fw_version||"?"} ${d.uptime_s!=null?("· up "+d.uptime_s+"s"):""}</div>
 
     <div class="row cmds"></div>
-    <fieldset><legend>Einschalten für Dauer</legend>
+    <fieldset><legend>Turn on for duration</legend>
       <div class="row"><input class="num dur" type="number" min="1" value="2"> ×30&nbsp;s
         <button class="durbtn">turn_on_duration</button></div></fieldset>
 
-    <fieldset><legend>Datenpunkte</legend>
+    <fieldset><legend>Datapoints</legend>
       ${dpFields(d.dp||{})}
       <div class="row" style="margin-top:.6rem">
-        <button class="readbtn">Aktualisieren (dp_read)</button>
+        <button class="readbtn">Refresh (dp_read)</button>
         <button class="otabtn danger">ota_cancel</button>
       </div>
       <div class="row">
         <select class="wsel">${WRITABLE.map(n=>`<option>${n}</option>`).join("")}</select>
-        <input class="num wval" placeholder="Wert">
+        <input class="num wval" placeholder="Value">
         <button class="wbtn">dp_write</button>
       </div>
     </fieldset>
 
-    <fieldset><legend>Statusmeldungen</legend>${statusBox(d.events)}</fieldset>
+    <fieldset><legend>Status messages</legend>${statusBox(d.events)}</fieldset>
     <div class="res"></div>`;
 
   const res = div.querySelector(".res");

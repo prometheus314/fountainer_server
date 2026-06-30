@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# OTA firmware images (build artifacts, regenerated)
+FIRMWARE_UPDATES/*.bin
+
+# Local secrets
+.env
+*credentials.local*

@@ -176,7 +176,7 @@ class DeviceSession:
             await self.ws.close(4004, "auth_failed")
             return False
         self.negotiated = True
-        LOG.info("Session-Proof gültig (device=%s, kid=%s)", self.device_id, self.kid)
+        LOG.info("session proof valid (device=%s, kid=%s)", self.device_id, self.kid)
 
         if first.get("type") == "ota_check":
             # OTA hook (analogous to __connect__): allows the application to
@@ -202,7 +202,7 @@ class DeviceSession:
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
-                LOG.warning("← ungültiges JSON verworfen")
+                LOG.warning("<- invalid JSON discarded")
                 continue
             await self._dispatch(msg)
 
@@ -222,4 +222,4 @@ class DeviceSession:
             if asyncio.iscoroutine(res):
                 await res
         else:
-            LOG.debug("← %s (kein Callback)", name)
+            LOG.debug("<- %s (no callback)", name)

@@ -241,7 +241,7 @@ class SimulatedDevice:
     async def _rx_loop(self, ws, stop: asyncio.Event) -> None:
         handlers = {
             "ota_available": self._handle_ota_available,
-            "ota_none": lambda w, m: self._noop("kein Update verfügbar"),
+            "ota_none": lambda w, m: self._noop("no update available"),
             "command": self._handle_command,
             "dp_write": self._handle_dp_write,
             "dp_read": self._handle_dp_read,
@@ -301,7 +301,7 @@ async def _main():
         try:
             await dev.run()
         except Exception as e:  # noqa: BLE001 - reconnect loop
-            LOG.warning("Verbindung verloren (%s) — neuer Versuch in 3s", e)
+            LOG.warning("connection lost (%s) — retrying in 3s", e)
             await asyncio.sleep(3)
 
 

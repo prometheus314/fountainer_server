@@ -94,14 +94,14 @@ class FountainAppServer:
 
     # ---- Protocol hooks ----------------------------------------------------
     async def _on_connect(self, session, _msg) -> None:
-        LOG.info("Gerät %s verbunden (kid=%s, scope=%s)",
+        LOG.info("device %s connected (kid=%s, scope=%s)",
                  session.device_id, session.kid, session.auth_scope)
         self._state(session.device_id)["online"] = True
-        self.event(session.device_id, f"verbunden & authentisiert (kid={session.kid})", "ok")
+        self.event(session.device_id, f"connected & authenticated (kid={session.kid})", "ok")
 
     async def _on_disconnect(self, session, _msg) -> None:
         self._state(session.device_id)["online"] = False
-        self.event(session.device_id, "Verbindung getrennt (offline)", "warn")
+        self.event(session.device_id, "connection closed (offline)", "warn")
 
     async def _on_ota_check(self, session, msg) -> None:
         """Answer the session proof: ota_available (signed) or ota_none."""
@@ -110,15 +110,15 @@ class FountainAppServer:
         self._state(device_id)["fw_version"] = current
         img = self.firmware.newer_than(current)
         if img is None:
-            LOG.info("ota_check %s: aktuell auf %s, kein Update", device_id, current)
-            self.event(device_id, f"ota_check: aktuell auf {current}, kein Update")
+            LOG.info("ota_check %s: currently on %s, no update", device_id, current)
+            self.event(device_id, f"ota_check: currently on {current}, no update")
             await session.send("ota_none", in_reply_to=msg.get("msg_id"))
             return
         url = self.firmware_url(img.filename)
         body = img.ota_available_body(url, mandatory=self.mandatory_ota)
         LOG.info("ota_check %s: biete %s -> %s an (%d B, sha256=%s…)",
                  device_id, current, img.version, img.size, img.sha256[:12])
-        self.event(device_id, f"OTA angeboten: {current} → {img.version} ({img.size} B)", "ok")
+        self.event(device_id, f"OTA offered: {current} -> {img.version} ({img.size} B)", "ok")
         # ota_available is auth=control -> signed by the framework.
         await session.send("ota_available", body, in_reply_to=msg.get("msg_id"))
 
@@ -176,14 +176,14 @@ class FountainAppServer:
     @asynccontextmanager
     async def serve(self):
         self.http.start()
-        LOG.info("Firmware-HTTP auf http://%s:%d (Ordner %s)",
+        LOG.info("Firmware HTTP on http://%s:%d (folder %s)",
                  self.http.host, self.http.bound_port, self.firmware.directory)
         if self.web is not None:
             await self.web.start()
         try:
             async with self.srv.serve():
                 imgs = self.firmware.list_images()
-                LOG.info("Bereit. %d Firmware-Image(s): %s",
+                LOG.info("Ready. %d firmware image(s): %s",
                          len(imgs), ", ".join(f"{i.filename}({i.version})" for i in imgs) or "—")
                 yield self
         finally:

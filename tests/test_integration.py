@@ -38,7 +38,7 @@ async def _wait_negotiated(app, timeout=3.0):
         if s and s.negotiated:
             return s
         await asyncio.sleep(0.02)
-    raise AssertionError("Session nicht ausgehandelt")
+    raise AssertionError("session not negotiated")
 
 
 async def _scenario():
@@ -133,8 +133,8 @@ async def _watchdog_marks_offline():
                             and app.device_state.get(DID, {}).get("online") is False):
                         break
                     await asyncio.sleep(0.1)
-                assert app.device_state[DID]["online"] is False, "Gerät müsste offline sein"
-                assert DID not in app.sessions, "Session-Objekt müsste entfernt sein"
+                assert app.device_state[DID]["online"] is False, "device should be offline"
+                assert DID not in app.sessions, "session object should be removed"
             finally:
                 stop.set()
                 task.cancel()

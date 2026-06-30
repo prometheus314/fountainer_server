@@ -37,7 +37,7 @@ async def _wait_negotiated(app, timeout=3.0):
         if s and s.negotiated:
             return
         await asyncio.sleep(0.02)
-    raise AssertionError("nicht ausgehandelt")
+    raise AssertionError("not negotiated")
 
 
 async def _scenario():

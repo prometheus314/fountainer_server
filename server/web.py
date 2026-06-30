@@ -141,9 +141,9 @@ class AdminWeb:
         did = data.get("device_id")
         cmd = data.get("command")
         if cmd not in DEVICE_COMMANDS:
-            return web.json_response({"error": f"unbekanntes Kommando: {cmd}"}, status=400)
+            return web.json_response({"error": f"unknown command: {cmd}"}, status=400)
         if cmd == "set_state" and not data.get("target_state"):
-            return web.json_response({"error": "set_state benötigt target_state"}, status=400)
+            return web.json_response({"error": "set_state requires target_state"}, status=400)
         kw = {}
         if data.get("target_state"):
             kw["target_state"] = str(data["target_state"])
@@ -190,7 +190,7 @@ class AdminWeb:
         except KeyError as e:                       # device not connected
             return web.json_response({"ok": False, "error": str(e)}, status=409)
         except TimeoutError:
-            return web.json_response({"ok": False, "error": "timeout (keine Antwort)"},
+            return web.json_response({"ok": False, "error": "timeout (no response)"},
                                      status=504)
         except Exception as e:                       # noqa: BLE001
             LOG.exception("Control call failed")
