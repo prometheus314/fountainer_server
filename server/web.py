@@ -127,6 +127,7 @@ class AdminWeb:
                 "uptime_s": st.get("uptime_s"),
                 "fault_active": st.get("fault_active"),
                 "dp": st.get("dp", {}),
+                "config": st.get("config", {}),
                 "ota_status": st.get("ota_status"),
                 "alerts": st.get("alerts", [])[-5:],
                 "events": st.get("events", [])[-30:],

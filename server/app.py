@@ -99,6 +99,34 @@ class FountainAppServer:
         self._state(session.device_id)["online"] = True
         self.event(session.device_id, f"connected & authenticated (kid={session.kid})", "ok")
 
+        # Config snapshot: the firmware's FULL dp_read (names=[]) only carries
+        # volatile measurements, so the NVS config points must be requested BY
+        # NAME. Passwords are deliberately not queried (readable on explicit
+        # dp_read, but kept out of the UI shadow).
+        config_names = [
+            "Network_DHCP", "Network_IP_Address", "Network_Subnetmask",
+            "Network_Gateway", "Network_Server", "Network_Server_Port",
+            "Network_SSID",
+            "Backup_DHCP", "Backup_IP_Address", "Backup_Subnetmask",
+            "Backup_Gateway", "Backup_Server", "Backup_Server_Port",
+            "Backup_SSID",
+            "Device_SW_Version", "Device_HW_Version",
+        ]
+
+        async def _fetch_config() -> None:
+            try:
+                # Let the connect burst (ota_check/ota_available) settle first.
+                await asyncio.sleep(2.0)
+                res = await session.dp_read(config_names)
+                dp = (res or {}).get("dp") or {}
+                if dp:
+                    self._state(session.device_id)["config"] = dp
+                    LOG.info("config snapshot %s: %d datapoints",
+                             session.device_id, len(dp))
+            except Exception as exc:  # noqa: BLE001 — device may drop mid-read
+                LOG.warning("config snapshot %s failed: %s", session.device_id, exc)
+        asyncio.create_task(_fetch_config())
+
     async def _on_disconnect(self, session, _msg) -> None:
         self._state(session.device_id)["online"] = False
         self.event(session.device_id, "connection closed (offline)", "warn")
@@ -166,7 +194,12 @@ class FountainAppServer:
         return await self.srv.dp_write(device_id, dp)
 
     async def dp_read(self, device_id: str, names: list[str]) -> dict:
-        return await self.srv.dp_read(device_id, names)
+        res = await self.srv.dp_read(device_id, names)
+        # Keep the config shadow fresh: merge every read result into it.
+        dp = (res or {}).get("dp") if isinstance(res, dict) else None
+        if dp:
+            self._state(device_id).setdefault("config", {}).update(dp)
+        return res
 
     @property
     def sessions(self):

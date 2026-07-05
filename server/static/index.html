@@ -60,6 +60,9 @@
 
 <script>
 const STATE = {0:"Init",1:"Off",2:"On",3:"Auto",4:"Manual",5:"Fault"};
+const RESET = {0:"unknown",1:"power-on",2:"ext pin",3:"software",4:"panic",
+               5:"int-WDT",6:"task-WDT",7:"WDT",8:"deep sleep",9:"brownout",
+               10:"SDIO",11:"USB",12:"JTAG"};
 // Display metadata per datapoint: label, unit, decimals, mapping
 const DP_META = {
   Fon_Current_Pressure: {label:"Pressure", unit:"bar", dec:2},
@@ -68,17 +71,46 @@ const DP_META = {
   Fon_Run_Time:         {label:"Run time", unit:"s"},
   Fon_Remaining_Time:   {label:"Remaining", unit:"s"},
   Fon_Cycles_Total:     {label:"Cycles"},
+  Fon_Sensor_Voltage_mV:{label:"Sensor", unit:"mV"},
+  Ambient_Temperature:  {label:"Ambient temp", unit:"°C", dec:1},
+  Ambient_Humidity:     {label:"Ambient hum", unit:"%rH", dec:1},
   System_Temperature:   {label:"Chip temp", unit:"°C", dec:1},
   System_RSSI:          {label:"WiFi RSSI", unit:"dBm"},
   System_Memory_Free:   {label:"Free RAM", unit:"B"},
+  System_Min_Memory_Free:{label:"Min RAM", unit:"B"},
   System_Flash_Free:    {label:"Free flash", unit:"B"},
   System_Utilization:   {label:"CPU load", unit:"%"},
+  System_Uptime:        {label:"Uptime", unit:"s"},
+  System_Reconnect_Count:{label:"WiFi drops"},
+  System_Reset_Reason:  {label:"Reset reason", map:RESET},
   Device_SW_Version:    {label:"FW version"},
+  Network_DHCP:         {label:"DHCP", bool:["static","DHCP"]},
+  Network_IP_Address:   {label:"IP address"},
+  Network_Subnetmask:   {label:"Subnet mask"},
+  Network_Gateway:      {label:"Gateway"},
+  Network_Server:       {label:"Server"},
+  Network_Server_Port:  {label:"Server port"},
+  Network_SSID:         {label:"WLAN SSID"},
+  Backup_DHCP:          {label:"DHCP", bool:["static","DHCP"]},
+  Backup_IP_Address:    {label:"IP address"},
+  Backup_Subnetmask:    {label:"Subnet mask"},
+  Backup_Gateway:       {label:"Gateway"},
+  Backup_Server:        {label:"Server"},
+  Backup_Server_Port:   {label:"Server port"},
+  Backup_SSID:          {label:"WLAN SSID"},
 };
 // Order of displayed fields
 const DP_ORDER = ["Fon_Current_State","Fon_Current_Pressure","Fon_Relay_Output",
-  "Fon_Run_Time","Fon_Remaining_Time","Fon_Cycles_Total",
-  "System_Temperature","System_RSSI","System_Memory_Free","System_Flash_Free","System_Utilization"];
+  "Fon_Run_Time","Fon_Remaining_Time","Fon_Cycles_Total","Fon_Sensor_Voltage_mV",
+  "Ambient_Temperature","Ambient_Humidity",
+  "System_Temperature","System_RSSI","System_Memory_Free","System_Min_Memory_Free",
+  "System_Flash_Free","System_Utilization","System_Uptime",
+  "System_Reconnect_Count","System_Reset_Reason"];
+// Network/backup config points (from the connect-time dp_read snapshot)
+const NET_ORDER = ["Network_DHCP","Network_IP_Address","Network_Subnetmask",
+  "Network_Gateway","Network_Server","Network_Server_Port","Network_SSID"];
+const BACKUP_ORDER = ["Backup_DHCP","Backup_IP_Address","Backup_Subnetmask",
+  "Backup_Gateway","Backup_Server","Backup_Server_Port","Backup_SSID"];
 const CMD = [
   { cmd:"set_state", target:"On",     label:"Turn on", cls:"pri" },
   { cmd:"set_state", target:"Off",    label:"Turn off", cls:"" },
@@ -88,7 +120,10 @@ const CMD = [
   { cmd:"reboot",                     label:"Restart device (reboot)", cls:"danger" },
 ];
 const WRITABLE = ["Fon_Max_On_Time","Fon_Min_On_Time","Fon_Report_Interval",
-                  "Fon_Min_Pressure","Fon_Max_Pressure","Fon_Alert_High_Pressure"];
+                  "Fon_Min_Pressure","Fon_Max_Pressure","Fon_Alert_High_Pressure",
+                  "Network_DHCP","Network_IP_Address","Network_Subnetmask",
+                  "Network_Gateway","Network_Server","Network_Server_Port",
+                  "Network_SSID","Network_Password","Network_Save"];
 
 async function api(path, body){
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
@@ -102,8 +137,9 @@ function showRes(el, r){
 }
 async function sendCmd(did, cmd, el, extra={}){ showRes(el, await api("/api/command",{device_id:did,command:cmd,...extra})); }
 async function dpWrite(did, name, val, el){
-  const num = Number(val);
-  const v = Number.isFinite(num) && val!=="" ? num : val;
+  let v;
+  if (val==="true" || val==="false") v = (val==="true");   // BOOL points (e.g. Network_DHCP)
+  else { const num = Number(val); v = Number.isFinite(num) && val!=="" ? num : val; }
   showRes(el, await api("/api/dp_write",{device_id:did,dp:{[name]:v}}));
 }
 async function dpRead(did, el){ showRes(el, await api("/api/dp_read",{device_id:did,names:[]})); }
@@ -127,6 +163,19 @@ function dpFields(dp){
     const f = fmtDp(k, dp[k]);
     return `<div class="dpf"><div class="k">${f.label}</div><div class="v">${f.html}</div></div>`;
   }).join("") + "</div>";
+}
+
+/* Network + backup config from the connect-time dp_read snapshot. */
+function netFields(cfg){
+  const grid = keys => "<div class='dpgrid'>" + keys.filter(k=>k in cfg).map(k=>{
+    const f = fmtDp(k, cfg[k]);
+    return `<div class="dpf"><div class="k">${f.label}</div><div class="v">${f.html}</div></div>`;
+  }).join("") + "</div>";
+  if (!NET_ORDER.some(k=>k in cfg)) return "<div class='meta'>— no config snapshot yet —</div>";
+  return grid(NET_ORDER) +
+    "<div class='meta' style='margin-top:.4rem'>Backup (known-good, system-managed):</div>" +
+    grid(BACKUP_ORDER) +
+    "<div class='meta' style='margin-top:.4rem'>Network_Save: 1 = persist · 2 = persist + reboot · 3 = restore backup</div>";
 }
 function statusBox(events){
   if (!events || !events.length) return "<div class='meta'>— no messages —</div>";
@@ -161,6 +210,8 @@ function card(d){
         <button class="wbtn">dp_write</button>
       </div>
     </fieldset>
+
+    <fieldset><legend>Network config</legend>${netFields(d.config||{})}</fieldset>
 
     <fieldset><legend>Status messages</legend>${statusBox(d.events)}</fieldset>
     <div class="res"></div>`;
