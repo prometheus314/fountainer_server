@@ -83,6 +83,7 @@ const DP_META = {
   System_Uptime:        {label:"Uptime", unit:"s"},
   System_Reconnect_Count:{label:"WiFi drops"},
   System_Reset_Reason:  {label:"Reset reason", map:RESET},
+  System_Power_Mode:    {label:"Power", map:{0:"HIGH (160 MHz)",1:"LOW (80 MHz, PS)"}},
   Device_SW_Version:    {label:"FW version"},
   Network_DHCP:         {label:"DHCP", bool:["static","DHCP"]},
   Network_IP_Address:   {label:"IP address"},
@@ -105,7 +106,7 @@ const DP_ORDER = ["Fon_Current_State","Fon_Current_Pressure","Fon_Relay_Output",
   "Ambient_Temperature","Ambient_Humidity",
   "System_Temperature","System_RSSI","System_Memory_Free","System_Min_Memory_Free",
   "System_Flash_Free","System_Utilization","System_Uptime",
-  "System_Reconnect_Count","System_Reset_Reason"];
+  "System_Reconnect_Count","System_Reset_Reason","System_Power_Mode"];
 // Network/backup config points (from the connect-time dp_read snapshot)
 const NET_ORDER = ["Network_DHCP","Network_IP_Address","Network_Subnetmask",
   "Network_Gateway","Network_Server","Network_Server_Port","Network_SSID"];
