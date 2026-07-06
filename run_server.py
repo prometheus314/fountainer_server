@@ -38,12 +38,24 @@ HERE = Path(__file__).resolve().parent
 
 
 def make_ssl():
+    """Server TLS context for the WebSocket AND the firmware download.
+
+    TLS_CERT/TLS_KEY            server certificate + private key (PEM)
+    TLS_KEY_PASSWORD            passphrase of the private key (optional)
+    TLS_CLIENT_CA               CA bundle; if set, a valid CLIENT certificate
+                                is REQUIRED (mutual TLS) — the ESP32
+                                authenticates itself with its device cert.
+    """
     cert, key = os.environ.get("TLS_CERT"), os.environ.get("TLS_KEY")
     if not (cert and key):
         return None
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    ctx.load_cert_chain(cert, key)
+    ctx.load_cert_chain(cert, key, password=os.environ.get("TLS_KEY_PASSWORD"))
+    client_ca = os.environ.get("TLS_CLIENT_CA")
+    if client_ca:
+        ctx.load_verify_locations(client_ca)
+        ctx.verify_mode = ssl.CERT_REQUIRED
     return ctx
 
 
@@ -56,6 +68,7 @@ async def main():
     firmware_dir = os.environ.get("FOUNTAIN_FIRMWARE_DIR", str(HERE / "FIRMWARE_UPDATES"))
     public_port_env = os.environ.get("FOUNTAIN_PUBLIC_PORT")
 
+    ssl_ctx = make_ssl()
     app = FountainAppServer(
         DeviceRegistry.from_json(devices),
         firmware_dir,
@@ -65,7 +78,8 @@ async def main():
         http_port=int(os.environ.get("FOUNTAIN_HTTP_PORT", "8080")),
         public_host=os.environ.get("FOUNTAIN_PUBLIC_HOST", "127.0.0.1"),
         public_port=int(public_port_env) if public_port_env else None,
-        ssl_context=make_ssl(),
+        ssl_context=ssl_ctx,
+        http_ssl_context=ssl_ctx,   # firmware download over the same TLS/mTLS setup
         mandatory_ota=os.environ.get("FOUNTAIN_OTA_MANDATORY", "0") == "1",
         web_enabled=os.environ.get("FOUNTAIN_WEB_ENABLED", "1") == "1",
         web_host=os.environ.get("FOUNTAIN_WEB_HOST", "0.0.0.0"),

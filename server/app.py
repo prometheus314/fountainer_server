@@ -39,7 +39,7 @@ class FountainAppServer:
                  ws_host: str = "0.0.0.0", ws_port: int = 8443,
                  http_host: str = "0.0.0.0", http_port: int = 8080,
                  public_host: str = "127.0.0.1", public_port: Optional[int] = None,
-                 ssl_context=None, auth_scope: str = "control",
+                 ssl_context=None, http_ssl_context=None, auth_scope: str = "control",
                  mandatory_ota: bool = False,
                  web_enabled: bool = True, web_host: str = "0.0.0.0",
                  web_port: int = 8010, admin_user: str = "admin",
@@ -49,7 +49,8 @@ class FountainAppServer:
         self.srv = FountainServer(registry, ssl_context=ssl_context,
                                   host=ws_host, port=ws_port, auth_scope=auth_scope)
         self.http = FirmwareHTTPServer(self.firmware.directory,
-                                       host=http_host, port=http_port)
+                                       host=http_host, port=http_port,
+                                       ssl_context=http_ssl_context)
         self.public_host = public_host
         self._public_port = public_port  # None -> actually bound http port
         self.mandatory_ota = mandatory_ota
@@ -77,7 +78,7 @@ class FountainAppServer:
 
     @property
     def public_base_url(self) -> str:
-        return f"http://{self.public_host}:{self.public_port}"
+        return f"{self.http.scheme}://{self.public_host}:{self.public_port}"
 
     def firmware_url(self, filename: str) -> str:
         return f"{self.public_base_url}/{filename}"
@@ -209,8 +210,9 @@ class FountainAppServer:
     @asynccontextmanager
     async def serve(self):
         self.http.start()
-        LOG.info("Firmware HTTP on http://%s:%d (folder %s)",
-                 self.http.host, self.http.bound_port, self.firmware.directory)
+        LOG.info("Firmware download on %s://%s:%d (folder %s)",
+                 self.http.scheme, self.http.host, self.http.bound_port,
+                 self.firmware.directory)
         if self.web is not None:
             await self.web.start()
         try:

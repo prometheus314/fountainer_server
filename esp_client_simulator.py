@@ -54,7 +54,8 @@ def _now_ms() -> int:
 class SimulatedDevice:
     def __init__(self, uri: str, *, device_id: str, serial: str, token: str,
                  key_hex: str = KEY_HEX, kid: str = "1", fw_version: str = "1.0.0",
-                 save_dir: Optional[str] = None, report_interval: float = 5.0):
+                 save_dir: Optional[str] = None, report_interval: float = 5.0,
+                 ssl_context=None):
         self.uri = uri if "device_id=" in uri else f"{uri}?device_id={device_id}"
         self.device_id = device_id
         self.serial = serial
@@ -64,6 +65,7 @@ class SimulatedDevice:
         self.fw_version = fw_version
         self.save_dir = save_dir
         self.report_interval = report_interval
+        self.ssl_context = ssl_context      # for wss:// (TLS/mTLS)
 
         self.client_nonce: Optional[str] = None
         self.server_nonce: Optional[str] = None
@@ -269,7 +271,8 @@ class SimulatedDevice:
         stop = stop or asyncio.Event()
         headers = {"Authorization": f"Bearer {self.token}"}
         async with websockets.connect(self.uri, subprotocols=["fountain"],
-                                      extra_headers=headers, max_size=1 << 20) as ws:
+                                      extra_headers=headers, max_size=1 << 20,
+                                      ssl=self.ssl_context) as ws:
             if not await self._handshake(ws):
                 return
             tasks = [asyncio.create_task(self._rx_loop(ws, stop))]
@@ -290,12 +293,26 @@ async def _main():
     ap.add_argument("--token", default=os.environ.get("SIM_TOKEN", "testbed-bearer-token-rotate-me"))
     ap.add_argument("--fw", default=os.environ.get("SIM_FW", "1.0.0"))
     ap.add_argument("--save-dir", default=os.environ.get("SIM_SAVE_DIR"))
+    ap.add_argument("--ca", default=os.environ.get("SIM_CA"),
+                    help="CA-Zertifikat -> wss:// mit Server-Verifikation")
+    ap.add_argument("--cert", default=os.environ.get("SIM_CERT"),
+                    help="Client-Zertifikat (mTLS)")
+    ap.add_argument("--key", default=os.environ.get("SIM_KEY"),
+                    help="Client-Key (mTLS)")
+    ap.add_argument("--key-password", default=os.environ.get("SIM_KEY_PASSWORD"))
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s | %(message)s")
+    ssl_ctx = None
+    if args.ca:
+        import ssl as _ssl
+        ssl_ctx = _ssl.create_default_context(_ssl.Purpose.SERVER_AUTH, cafile=args.ca)
+        if args.cert and args.key:
+            ssl_ctx.load_cert_chain(args.cert, args.key, password=args.key_password)
     dev = SimulatedDevice(args.uri, device_id=args.device, serial=args.serial,
-                          token=args.token, fw_version=args.fw, save_dir=args.save_dir)
+                          token=args.token, fw_version=args.fw, save_dir=args.save_dir,
+                          ssl_context=ssl_ctx)
     LOG.info("verbinde zu %s als %s (fw %s)", dev.uri, dev.device_id, dev.fw_version)
     while True:
         try:

@@ -42,12 +42,18 @@ class _QuietHandler(SimpleHTTPRequestHandler):
 class FirmwareHTTPServer:
     """Serves the firmware directory at http://host:port/<file>.bin."""
 
-    def __init__(self, directory: str | Path, *, host: str = "0.0.0.0", port: int = 8080):
+    def __init__(self, directory: str | Path, *, host: str = "0.0.0.0", port: int = 8080,
+                 ssl_context=None):
         self.directory = str(Path(directory).resolve())
         self.host = host
         self.port = port
+        self.ssl_context = ssl_context      # None -> plain http
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+
+    @property
+    def scheme(self) -> str:
+        return "https" if self.ssl_context else "http"
 
     @property
     def bound_port(self) -> int:
@@ -57,6 +63,9 @@ class FirmwareHTTPServer:
     def start(self) -> "FirmwareHTTPServer":
         handler = partial(_QuietHandler, directory=self.directory)
         self._httpd = ThreadingHTTPServer((self.host, self.port), handler)
+        if self.ssl_context is not None:    # TLS (incl. optional mTLS client check)
+            self._httpd.socket = self.ssl_context.wrap_socket(
+                self._httpd.socket, server_side=True)
         self._thread = threading.Thread(target=self._httpd.serve_forever,
                                         name="firmware-http", daemon=True)
         self._thread.start()
