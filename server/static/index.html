@@ -12,8 +12,12 @@
            padding:.8rem 1.2rem; background:#111827; border-bottom:1px solid var(--line); }
   header h1 { font-size:1.1rem; margin:0; }
   header a { color:var(--mut); font-size:.85rem; text-decoration:none; }
-  main { padding:1.2rem; max-width:1200px; margin:0 auto; }
-  .grid { display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(380px,1fr)); }
+  main { padding:1.2rem; max-width:1500px; margin:0 auto; }
+  .grid { display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(760px,1fr)); }
+  /* Two-column card: controls left, full datapoint table right (no inner
+   * scrolling needed). Collapses to one column on narrow screens. */
+  .cols { display:grid; grid-template-columns:minmax(300px,1fr) minmax(380px,1.15fr); gap:0 1rem; align-items:start; }
+  @media (max-width: 820px){ .cols { grid-template-columns:1fr; } .grid { grid-template-columns:1fr; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem; }
   .card h2 { font-size:1rem; margin:0 0 .2rem; display:flex; align-items:center; gap:.5rem; }
   .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
@@ -46,6 +50,25 @@
   .res { font-size:.78rem; margin-top:.5rem; min-height:1.1em; }
   .res.ok { color:#4ade80; } .res.bad { color:#f87171; }
   .fw { font-size:.8rem; color:var(--mut); }
+  /* Full datapoint table (exact ESP32 names + last-update age) */
+  .dptable { width:100%; border-collapse:collapse; font-size:.78rem; }
+  .dptable th { text-align:left; color:var(--mut); font-weight:500; text-transform:uppercase;
+                font-size:.68rem; letter-spacing:.03em; padding:.25rem .5rem;
+                border-bottom:1px solid var(--line); }
+  .dptable td { padding:.22rem .5rem; border-bottom:1px solid #1c2740; }
+  .dptable td.name { font-family:ui-monospace,monospace; color:#93c5fd; white-space:nowrap; }
+  .dptable td.val  { font-weight:600; }
+  .dptable td.val small { color:var(--mut); font-weight:400; }
+  .dptable td.age  { color:var(--mut); white-space:nowrap; text-align:right; }
+  .dptable tr.grp td { color:var(--mut); font-size:.68rem; text-transform:uppercase;
+                       letter-spacing:.05em; padding-top:.5rem; background:transparent; }
+  .dptable td.na { color:#f87171; font-weight:400; }
+  .dpwrap { border:1px solid var(--line); border-radius:8px; background:var(--pan); }
+  /* Firmware images box */
+  #firmware { width:100%; min-height:5.5rem; max-height:9rem; resize:vertical;
+              background:var(--pan); color:var(--fg); border:1px solid var(--line);
+              border-radius:8px; font-family:ui-monospace,monospace; font-size:.76rem;
+              padding:.5rem .7rem; }
 </style>
 </head>
 <body>
@@ -54,7 +77,10 @@
   <div><span id="summary" class="fw"></span> &nbsp; <a href="/logout">Log out →</a></div>
 </header>
 <main>
-  <div id="firmware" class="fw" style="margin-bottom:1rem"></div>
+  <fieldset style="margin:0 0 1rem">
+    <legend>Firmware images (FIRMWARE_UPDATES)</legend>
+    <textarea id="firmware" readonly spellcheck="false"></textarea>
+  </fieldset>
   <div id="grid" class="grid"></div>
 </main>
 
@@ -63,55 +89,31 @@ const STATE = {0:"Init",1:"Off",2:"On",3:"Auto",4:"Manual",5:"Fault"};
 const RESET = {0:"unknown",1:"power-on",2:"ext pin",3:"software",4:"panic",
                5:"int-WDT",6:"task-WDT",7:"WDT",8:"deep sleep",9:"brownout",
                10:"SDIO",11:"USB",12:"JTAG"};
-// Display metadata per datapoint: label, unit, decimals, mapping
+// Value formatting per datapoint (unit/decimals/mapping). The table shows
+// the EXACT ESP32 datapoint names; these are value hints only.
 const DP_META = {
-  Fon_Current_Pressure: {label:"Pressure", unit:"bar", dec:2},
-  Fon_Current_State:    {label:"State", map:STATE},
-  Fon_Relay_Output:     {label:"Relay", bool:["off","ON"]},
-  Fon_Run_Time:         {label:"Run time", unit:"s"},
-  Fon_Remaining_Time:   {label:"Remaining", unit:"s"},
-  Fon_Cycles_Total:     {label:"Cycles"},
-  Fon_Sensor_Voltage_mV:{label:"Sensor", unit:"mV"},
-  Ambient_Temperature:  {label:"Ambient temp", unit:"°C", dec:1},
-  Ambient_Humidity:     {label:"Ambient hum", unit:"%rH", dec:1},
-  System_Temperature:   {label:"Chip temp", unit:"°C", dec:1},
-  System_RSSI:          {label:"WiFi RSSI", unit:"dBm"},
-  System_Memory_Free:   {label:"Free RAM", unit:"B"},
-  System_Min_Memory_Free:{label:"Min RAM", unit:"B"},
-  System_Flash_Free:    {label:"Free flash", unit:"B"},
-  System_Utilization:   {label:"CPU load", unit:"%"},
-  System_Uptime:        {label:"Uptime", unit:"s"},
-  System_Reconnect_Count:{label:"WiFi drops"},
-  System_Reset_Reason:  {label:"Reset reason", map:RESET},
-  System_Power_Mode:    {label:"Power", map:{0:"HIGH (160 MHz)",1:"LOW (80 MHz, PS)"}},
-  Device_SW_Version:    {label:"FW version"},
-  Network_DHCP:         {label:"DHCP", bool:["static","DHCP"]},
-  Network_IP_Address:   {label:"IP address"},
-  Network_Subnetmask:   {label:"Subnet mask"},
-  Network_Gateway:      {label:"Gateway"},
-  Network_Server:       {label:"Server"},
-  Network_Server_Port:  {label:"Server port"},
-  Network_SSID:         {label:"WLAN SSID"},
-  Backup_DHCP:          {label:"DHCP", bool:["static","DHCP"]},
-  Backup_IP_Address:    {label:"IP address"},
-  Backup_Subnetmask:    {label:"Subnet mask"},
-  Backup_Gateway:       {label:"Gateway"},
-  Backup_Server:        {label:"Server"},
-  Backup_Server_Port:   {label:"Server port"},
-  Backup_SSID:          {label:"WLAN SSID"},
+  Fon_Current_Pressure: {unit:"bar", dec:2},
+  Fon_Current_State:    {map:STATE},
+  Fon_Relay_Output:     {bool:["off","ON"]},
+  Fon_Run_Time:         {unit:"s"},
+  Fon_Remaining_Time:   {unit:"s"},
+  Fon_Sensor_Voltage_mV:{unit:"mV"},
+  Ambient_Temperature:  {unit:"°C", dec:1},
+  Ambient_Humidity:     {unit:"%rH", dec:1},
+  System_Temperature:   {unit:"°C", dec:1},
+  System_RSSI:          {unit:"dBm"},
+  System_Memory_Free:   {unit:"B"},
+  System_Min_Memory_Free:{unit:"B"},
+  System_Flash_Free:    {unit:"B"},
+  System_Utilization:   {unit:"%"},
+  System_Uptime:        {unit:"s"},
+  System_Reset_Reason:  {map:RESET},
+  System_Power_Mode:    {map:{0:"HIGH (160 MHz)",1:"LOW (80 MHz, PS)"}},
+  Network_DHCP:         {bool:["false (static)","true (DHCP)"]},
+  Backup_DHCP:          {bool:["false (static)","true (DHCP)"]},
 };
-// Order of displayed fields
-const DP_ORDER = ["Fon_Current_State","Fon_Current_Pressure","Fon_Relay_Output",
-  "Fon_Run_Time","Fon_Remaining_Time","Fon_Cycles_Total","Fon_Sensor_Voltage_mV",
-  "Ambient_Temperature","Ambient_Humidity",
-  "System_Temperature","System_RSSI","System_Memory_Free","System_Min_Memory_Free",
-  "System_Flash_Free","System_Utilization","System_Uptime",
-  "System_Reconnect_Count","System_Reset_Reason","System_Power_Mode"];
-// Network/backup config points (from the connect-time dp_read snapshot)
-const NET_ORDER = ["Network_DHCP","Network_IP_Address","Network_Subnetmask",
-  "Network_Gateway","Network_Server","Network_Server_Port","Network_SSID"];
-const BACKUP_ORDER = ["Backup_DHCP","Backup_IP_Address","Backup_Subnetmask",
-  "Backup_Gateway","Backup_Server","Backup_Server_Port","Backup_SSID"];
+// Group order of the full table (prefix-based, as in dp_list.def)
+const DP_GROUPS = ["Device_","System_","Ambient_","Fon_","Network_","Backup_"];
 const CMD = [
   { cmd:"set_state", target:"On",     label:"Turn on", cls:"pri" },
   { cmd:"set_state", target:"Off",    label:"Turn off", cls:"" },
@@ -146,37 +148,49 @@ async function dpWrite(did, name, val, el){
 async function dpRead(did, el){ showRes(el, await api("/api/dp_read",{device_id:did,names:[]})); }
 async function otaCancel(did, el){ showRes(el, await api("/api/ota_cancel",{device_id:did})); }
 
-function fmtDp(key, val){
-  const m = DP_META[key] || {label:key};
+function fmtVal(key, val){
+  const m = DP_META[key] || {};
   let disp;
-  if (val===undefined || val===null) disp = "—";
-  else if (m.map) disp = (m.map[val] ?? val);
+  if (val===undefined || val===null || val==="") disp = "—";
+  else if (m.map) disp = (m.map[val] !== undefined) ? `${val} <small>(${m.map[val]})</small>` : val;
   else if (m.bool) disp = m.bool[val?1:0];
   else if (m.dec!=null && typeof val==="number") disp = val.toFixed(m.dec);
   else disp = val;
   const unit = m.unit ? ` <small>${m.unit}</small>` : "";
-  return {label:m.label, html:`${disp}${unit}`};
+  return `${disp}${unit}`;
 }
-function dpFields(dp){
-  const keys = DP_ORDER.filter(k=>k in dp).concat(Object.keys(dp).filter(k=>!DP_ORDER.includes(k)));
-  if (!keys.length) return "<div class='meta'>— no datapoints received —</div>";
-  return "<div class='dpgrid'>" + keys.map(k=>{
-    const f = fmtDp(k, dp[k]);
-    return `<div class="dpf"><div class="k">${f.label}</div><div class="v">${f.html}</div></div>`;
-  }).join("") + "</div>";
+/* "updated X s/min/h ago" from the server-computed age in seconds. */
+function fmtAge(s){
+  if (s==null) return "—";
+  if (s < 5)    return "just now";
+  if (s < 90)   return `${Math.round(s)} s ago`;
+  if (s < 5400) return `${Math.round(s/60)} min ago`;
+  return `${(s/3600).toFixed(1)} h ago`;
 }
-
-/* Network + backup config from the connect-time dp_read snapshot. */
-function netFields(cfg){
-  const grid = keys => "<div class='dpgrid'>" + keys.filter(k=>k in cfg).map(k=>{
-    const f = fmtDp(k, cfg[k]);
-    return `<div class="dpf"><div class="k">${f.label}</div><div class="v">${f.html}</div></div>`;
-  }).join("") + "</div>";
-  if (!NET_ORDER.some(k=>k in cfg)) return "<div class='meta'>— no config snapshot yet —</div>";
-  return grid(NET_ORDER) +
-    "<div class='meta' style='margin-top:.4rem'>Backup (known-good, system-managed):</div>" +
-    grid(BACKUP_ORDER) +
-    "<div class='meta' style='margin-top:.4rem'>Network_Save: 1 = persist · 2 = persist + reboot · 3 = restore backup</div>";
+/* Full datapoint table: EXACT ESP32 names | value | last update. While the
+ * device is offline or right after a device restart (server clears its
+ * shadow on a fresh session) values render as "n.a.". */
+function dpTable(d){
+  const dp = d.dp || {}, ages = d.dp_ages || {};
+  const keys = Object.keys(dp);
+  if (!keys.length)
+    return "<div class='meta'>— no datapoints received yet (n.a.) —</div>";
+  const grpOf = k => { const i = DP_GROUPS.findIndex(p=>k.startsWith(p)); return i<0 ? DP_GROUPS.length : i; };
+  keys.sort((a,b)=> grpOf(a)-grpOf(b) || a.localeCompare(b));
+  let rows = "", lastGrp = -1;
+  for (const k of keys){
+    const g = grpOf(k);
+    if (g !== lastGrp && g < DP_GROUPS.length){
+      rows += `<tr class="grp"><td colspan="3">${DP_GROUPS[g].replace("_","")}</td></tr>`;
+      lastGrp = g;
+    }
+    const val = d.online ? `<td class="val">${fmtVal(k, dp[k])}</td>`
+                         : `<td class="val na">n.a.</td>`;
+    rows += `<tr><td class="name">${k}</td>${val}<td class="age">${d.online?fmtAge(ages[k]):"—"}</td></tr>`;
+  }
+  return `<div class="dpwrap"><table class="dptable">
+    <thead><tr><th>Datapoint</th><th>Value</th><th>Updated</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
 }
 function statusBox(events){
   if (!events || !events.length) return "<div class='meta'>— no messages —</div>";
@@ -194,28 +208,33 @@ function card(d){
     <div class="meta">${d.online ? (d.negotiated?"connected · authenticated":"connected") : "offline"}
       · fw ${d.fw_version||"?"} ${d.uptime_s!=null?("· up "+d.uptime_s+"s"):""}</div>
 
-    <div class="row cmds"></div>
-    <fieldset><legend>Turn on for duration</legend>
-      <div class="row"><input class="num dur" type="number" min="1" value="2"> ×30&nbsp;s
-        <button class="durbtn">turn_on_duration</button></div></fieldset>
+    <div class="cols">
+      <div class="col-left">
+        <div class="row cmds"></div>
+        <fieldset><legend>Turn on for duration</legend>
+          <div class="row"><input class="num dur" type="number" min="1" value="2"> ×30&nbsp;s
+            <button class="durbtn">turn_on_duration</button></div></fieldset>
 
-    <fieldset><legend>Datapoints</legend>
-      ${dpFields(d.dp||{})}
-      <div class="row" style="margin-top:.6rem">
-        <button class="readbtn">Refresh (dp_read)</button>
-        <button class="otabtn danger">ota_cancel</button>
+        <fieldset><legend>Actions</legend>
+          <div class="row">
+            <button class="readbtn">Refresh (dp_read)</button>
+            <button class="otabtn danger">ota_cancel</button>
+          </div>
+          <div class="row">
+            <select class="wsel">${WRITABLE.map(n=>`<option>${n}</option>`).join("")}</select>
+            <input class="num wval" placeholder="Value">
+            <button class="wbtn">dp_write</button>
+          </div>
+          <div class="meta">Network_Save: 1 = persist · 2 = persist + reboot · 3 = restore backup</div>
+        </fieldset>
+
+        <fieldset><legend>Status messages</legend>${statusBox(d.events)}</fieldset>
+        <div class="res"></div>
       </div>
-      <div class="row">
-        <select class="wsel">${WRITABLE.map(n=>`<option>${n}</option>`).join("")}</select>
-        <input class="num wval" placeholder="Value">
-        <button class="wbtn">dp_write</button>
+      <div class="col-right">
+        <fieldset style="margin-top:0"><legend>Datapoints</legend>${dpTable(d)}</fieldset>
       </div>
-    </fieldset>
-
-    <fieldset><legend>Network config</legend>${netFields(d.config||{})}</fieldset>
-
-    <fieldset><legend>Status messages</legend>${statusBox(d.events)}</fieldset>
-    <div class="res"></div>`;
+    </div>`;
 
   const res = div.querySelector(".res");
   const cmds = div.querySelector(".cmds");
@@ -241,9 +260,11 @@ async function refresh(){
     j.devices.forEach(d=>grid.appendChild(card(d)));
     const online = j.devices.filter(d=>d.online).length;
     document.getElementById("summary").textContent = `${online}/${j.devices.length} online`;
-    document.getElementById("firmware").textContent =
-      "Firmware in FIRMWARE_UPDATES: " +
-      (j.firmware.map(f=>`${f.filename} (v${f.version}, ${f.size} B)`).join(", ") || "—");
+    const fwBox = document.getElementById("firmware");
+    const fwText = j.firmware.map(f=>
+      `${f.filename.padEnd(24)} v${f.version.padEnd(8)} ${String(f.size).padStart(8)} B  sha256=${f.sha256.slice(0,16)}…`
+    ).join("\n") || "— no firmware images —";
+    if (fwBox.value !== fwText) fwBox.value = fwText;
   } finally { busy=false; }
 }
 refresh();

@@ -93,11 +93,28 @@ class FountainAppServer:
         ev.append({"t": time.strftime("%H:%M:%S"), "text": text, "level": level})
         del ev[:-40]   # keep only the last 40
 
+    def _dp_merge(self, device_id: str, dp: dict) -> None:
+        """Merge received datapoints into the shadow + stamp per-key receive
+        times (the UI shows 'updated X s ago' per datapoint)."""
+        st = self._state(device_id)
+        st.setdefault("dp", {}).update(dp)
+        ts = st.setdefault("dp_ts", {})
+        now = time.time()
+        for key in dp:
+            ts[key] = now
+
     # ---- Protocol hooks ----------------------------------------------------
     async def _on_connect(self, session, _msg) -> None:
         LOG.info("device %s connected (kid=%s, scope=%s)",
                  session.device_id, session.kid, session.auth_scope)
-        self._state(session.device_id)["online"] = True
+        st = self._state(session.device_id)
+        st["online"] = True
+        # Fresh session = device (re)booted or reconnected: clear the value
+        # shadow so the UI shows "n.a." until live data arrives again
+        # (requirement: no stale values after a device restart).
+        st["dp"] = {}
+        st["dp_ts"] = {}
+        st["config"] = {}
         self.event(session.device_id, f"connected & authenticated (kid={session.kid})", "ok")
 
         # Config snapshot: the firmware's FULL dp_read (names=[]) only carries
@@ -122,6 +139,7 @@ class FountainAppServer:
                 dp = (res or {}).get("dp") or {}
                 if dp:
                     self._state(session.device_id)["config"] = dp
+                    self._dp_merge(session.device_id, dp)   # into the full table
                     LOG.info("config snapshot %s: %d datapoints",
                              session.device_id, len(dp))
             except Exception as exc:  # noqa: BLE001 — device may drop mid-read
@@ -153,7 +171,7 @@ class FountainAppServer:
 
     async def _on_dp_report(self, session, msg) -> None:
         dp = msg.get("dp", {}) or {}
-        self._state(session.device_id)["dp"] = dp
+        self._dp_merge(session.device_id, dp)
         st = dp.get("Fon_Current_State")
         LOG.info("dp_report %s: state=%s relay=%s p=%s",
                  session.device_id, STATE_LABELS.get(st, st),
@@ -196,10 +214,11 @@ class FountainAppServer:
 
     async def dp_read(self, device_id: str, names: list[str]) -> dict:
         res = await self.srv.dp_read(device_id, names)
-        # Keep the config shadow fresh: merge every read result into it.
+        # Keep the shadows fresh: merge every read result (incl. timestamps).
         dp = (res or {}).get("dp") if isinstance(res, dict) else None
         if dp:
             self._state(device_id).setdefault("config", {}).update(dp)
+            self._dp_merge(device_id, dp)
         return res
 
     @property

@@ -20,7 +20,9 @@ admin panel on the LAN; for production run it behind TLS/reverse proxy.
 from __future__ import annotations
 
 import hmac
+import json
 import logging
+import os
 import secrets
 import time
 from pathlib import Path
@@ -38,20 +40,46 @@ DEVICE_COMMANDS = {"set_state", "turn_on_duration", "restart", "reboot"}
 class AdminWeb:
     def __init__(self, app_server, *, username: str, password: str,
                  host: str = "0.0.0.0", port: int = 8010,
-                 session_ttl: float = 8 * 3600):
+                 session_ttl: float = 30 * 24 * 3600):
         self.app = app_server                 # FountainAppServer
         self.username = username
         self.password = password
         self.host = host
         self.port = port
         self.session_ttl = session_ttl
-        self._sessions: dict[str, float] = {}  # token -> expiry time
+        # Sessions survive server restarts: persisted as token -> expiry in a
+        # small JSON file (git-ignored), so one login keeps working across the
+        # frequent dev restarts. TTL 30 days.
+        self._session_file = Path(os.environ.get("FOUNTAIN_SESSION_FILE",
+                                                 ".admin_sessions.json"))
+        self._sessions: dict[str, float] = self._load_sessions()
         self._runner: web.AppRunner | None = None
 
     # ---- Sessions ----------------------------------------------------------
+    def _load_sessions(self) -> dict[str, float]:
+        try:
+            raw = json.loads(self._session_file.read_text(encoding="utf-8"))
+            now = time.time()
+            live = {t: exp for t, exp in raw.items()
+                    if isinstance(exp, (int, float)) and exp > now}
+            if live:
+                LOG.info("Admin sessions restored: %d active", len(live))
+            return live
+        except (FileNotFoundError, ValueError, OSError):
+            return {}
+
+    def _save_sessions(self) -> None:
+        try:
+            self._session_file.write_text(json.dumps(self._sessions),
+                                          encoding="utf-8")
+            self._session_file.chmod(0o600)
+        except OSError as exc:
+            LOG.warning("could not persist admin sessions: %s", exc)
+
     def _new_session(self) -> str:
         token = secrets.token_urlsafe(32)
         self._sessions[token] = time.time() + self.session_ttl
+        self._save_sessions()
         return token
 
     def _authed(self, request: web.Request) -> bool:
@@ -100,6 +128,7 @@ class AdminWeb:
 
     async def get_logout(self, request):
         self._sessions.pop(request.cookies.get("session", ""), None)
+        self._save_sessions()
         resp = web.HTTPFound("/login")
         resp.del_cookie("session")
         raise resp
@@ -127,6 +156,8 @@ class AdminWeb:
                 "uptime_s": st.get("uptime_s"),
                 "fault_active": st.get("fault_active"),
                 "dp": st.get("dp", {}),
+                "dp_ages": {k: round(time.time() - t, 1)
+                            for k, t in st.get("dp_ts", {}).items()},
                 "config": st.get("config", {}),
                 "ota_status": st.get("ota_status"),
                 "alerts": st.get("alerts", [])[-5:],
