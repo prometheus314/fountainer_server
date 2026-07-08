@@ -34,7 +34,8 @@ STATIC = Path(__file__).resolve().parent / "static"
 
 # Protocol control actions (spec vocabulary), supported by the device
 # (command_protocol_map). set_state additionally expects target_state On|Off|Auto|Manual.
-DEVICE_COMMANDS = {"set_state", "turn_on_duration", "restart", "reboot"}
+DEVICE_COMMANDS = {"set_state", "turn_on_duration", "restart", "reboot",
+                   "wd_fault"}   # test-only: inject a measure-cycle hang
 
 
 class AdminWeb:
