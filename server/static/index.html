@@ -126,7 +126,8 @@ const WRITABLE = ["Fon_Max_On_Time","Fon_Min_On_Time","Fon_Report_Interval",
                   "Fon_Min_Pressure","Fon_Max_Pressure","Fon_Alert_High_Pressure",
                   "Network_DHCP","Network_IP_Address","Network_Subnetmask",
                   "Network_Gateway","Network_Server","Network_Server_Port",
-                  "Network_SSID","Network_Password","Network_Save"];
+                  "Network_SSID","Network_Password","Network_Save",
+                  "Log_Enabled","Log_Runtime_Level","Log_Flash_Level","Log_Command"];
 
 async function api(path, body){
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
@@ -199,6 +200,31 @@ function statusBox(events){
   ).join("") + "</div>";
 }
 
+/* Device log (pulled via log_read): structured records — the server/UI
+   renders the semantics from (module, event_id, args). */
+const LOG_LVL = {1:"ERROR",2:"WARN",3:"INFO",4:"DEBUG",5:"TRACE"};
+const LOG_MOD = {1:"system",2:"wlan",3:"pump",4:"ota",5:"event",6:"task",7:"app",8:"idf"};
+const LOG_EVT = {1:"", 100:"boot",101:"ready",102:"low memory",103:"fatal",
+  200:"wlan connected",201:"wlan disconnected",202:"session ready",203:"session lost",
+  300:"ota started",301:"ota applied",302:"ota failed",303:"ota unsigned rejected",
+  400:"pump state",401:"pump fault",402:"pump fault cleared",
+  500:"config saved",501:"config restored",502:"power mode",503:"dp write",
+  600:"task started",601:"task stopped",602:"cycle overrun",603:"stack low",
+  800:""};
+function fmtUp(ms){ const s=Math.floor(ms/1000);
+  return (s>=3600?Math.floor(s/3600)+"h":"")+Math.floor(s%3600/60)+"m"+(s%60)+"s"; }
+function logBox(logs){
+  if (!logs || !logs.length) return "<div class='meta'>— no log records —</div>";
+  return "<div class='statusbox'>" + logs.slice().reverse().map(r=>{
+    const lvl = LOG_LVL[r.lvl]||r.lvl, cls = r.lvl===1?"err":(r.lvl===2?"warn":"info");
+    const name = LOG_EVT[r.ev] ?? ("ev"+r.ev);
+    const parts = [name, r.t||"", (r.a&&r.a.length)?("["+r.a.join(", ")+"]"):""]
+      .filter(Boolean).join(" · ");
+    return `<div class="ev ${cls}"><span class="t">${fmtUp(r.u)}</span>`+
+           `<span class="m">${lvl} ${LOG_MOD[r.mod]||r.mod}: ${parts}</span></div>`;
+  }).join("") + "</div>";
+}
+
 function card(d){
   const div = document.createElement("div");
   div.className = "card";
@@ -229,6 +255,7 @@ function card(d){
         </fieldset>
 
         <fieldset><legend>Status messages</legend>${statusBox(d.events)}</fieldset>
+        <fieldset><legend>Device log</legend>${logBox(d.logs)}</fieldset>
         <div class="res"></div>
       </div>
       <div class="col-right">

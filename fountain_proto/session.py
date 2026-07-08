@@ -125,6 +125,22 @@ class DeviceSession:
         body = {"command": command, **kw}
         return await self.request("command", body)
 
+    # Logging pull (Logging_v1.md): read the device's RAM log ring / the
+    # previous-boot log; ack releases the previous-boot flash slot.
+    async def log_read(self, since_seq: int = 0, *, min_level: int = 0,
+                       max_records: int = 64) -> dict:
+        return await self.request("log_read", {
+            "since_seq": since_seq, "min_level": min_level,
+            "max_records": max_records}, timeout=10.0)
+
+    async def log_read_prev(self, *, min_level: int = 0,
+                            max_records: int = 128) -> dict:
+        return await self.request("log_read_prev", {
+            "min_level": min_level, "max_records": max_records}, timeout=10.0)
+
+    async def log_ack_prev(self, boot_id: int) -> dict:
+        return await self.request("log_ack_prev", {"boot_id": boot_id})
+
     # ---- Receive auth ------------------------------------------------------
     def _verify_c2s(self, msg: dict) -> None:
         ok, reason = auth.verify(

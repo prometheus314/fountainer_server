@@ -221,6 +221,51 @@ class SimulatedDevice:
             "in_reply_to": msg.get("msg_id"), "seq": self._seq,
             "dp": self._dp_snapshot()})
 
+    # ---- Logging pull (Logging_v1.md): synthetic ring like the firmware ----
+    def _log_seed(self) -> None:
+        if getattr(self, "_log_records", None) is None:
+            self._log_boot_id = 0xC0FFEE
+            self._log_records = [
+                {"s": 1, "u": 120, "ev": 100, "mod": 1, "lvl": 3,
+                 "a": [1], "t": "boot"},
+                {"s": 2, "u": 900, "ev": 200, "mod": 2, "lvl": 3,
+                 "a": [0x0C01A8C0], "t": "wlan connected"},
+                {"s": 3, "u": 1500, "ev": 202, "mod": 2, "lvl": 3,
+                 "t": "session ready"},
+                {"s": 4, "u": 2100, "ev": 201, "mod": 2, "lvl": 2,
+                 "a": [201], "t": "wlan disconnected"},
+            ]
+
+    async def _handle_log_read(self, ws, msg: dict) -> None:
+        if not self._verify_s2c(msg):          # log_read is signed (control)
+            return
+        self._log_seed()
+        since = int(msg.get("since_seq") or 0)
+        limit = int(msg.get("max_records") or 64)
+        recs = [r for r in self._log_records if r["s"] > since][:limit]
+        await self._send(ws, {
+            "v": 2, "type": "log_batch", "ts": _now_ms(), "serial": self.serial,
+            "in_reply_to": msg.get("msg_id"), "boot_id": self._log_boot_id,
+            "first_seq_available": self._log_records[0]["s"],
+            "next_seq": self._log_records[-1]["s"] + 1,
+            "dropped_count": 0, "overflow": False, "records": recs})
+
+    async def _handle_log_read_prev(self, ws, msg: dict) -> None:
+        if not self._verify_s2c(msg):
+            return
+        await self._send(ws, {
+            "v": 2, "type": "log_batch", "ts": _now_ms(), "serial": self.serial,
+            "in_reply_to": msg.get("msg_id"), "boot_id": 0,
+            "available": False, "records": []})
+
+    async def _handle_log_ack_prev(self, ws, msg: dict) -> None:
+        if not self._verify_s2c(msg):
+            return
+        await self._send(ws, {
+            "v": 2, "type": "log_ack_result", "ts": _now_ms(),
+            "serial": self.serial, "in_reply_to": msg.get("msg_id"),
+            "ok": False})
+
     # ---- Loops -------------------------------------------------------------
     async def _telemetry_loop(self, ws, stop: asyncio.Event) -> None:
         uptime = 0
@@ -247,6 +292,9 @@ class SimulatedDevice:
             "command": self._handle_command,
             "dp_write": self._handle_dp_write,
             "dp_read": self._handle_dp_read,
+            "log_read": self._handle_log_read,
+            "log_read_prev": self._handle_log_read_prev,
+            "log_ack_prev": self._handle_log_ack_prev,
             "ota_cancel": lambda w, m: self._noop("ota_cancel empfangen"),
         }
         async for raw in ws:

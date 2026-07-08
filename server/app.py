@@ -18,6 +18,7 @@ Combines:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -43,8 +44,14 @@ class FountainAppServer:
                  mandatory_ota: bool = False,
                  web_enabled: bool = True, web_host: str = "0.0.0.0",
                  web_port: int = 8010, admin_user: str = "admin",
-                 admin_password: str = "admin"):
+                 admin_password: str = "admin",
+                 device_log_dir: str | Path = "DEVICE_LOGS",
+                 log_poll_fast_s: float = 2.0, log_poll_slow_s: float = 60.0):
         self.registry = registry
+        # Device-log pull (Logging_v1.md): poll cadence + persistent storage.
+        self.device_log_dir = Path(device_log_dir)
+        self.log_poll_fast_s = log_poll_fast_s   # boot phase (first 60 s)
+        self.log_poll_slow_s = log_poll_slow_s   # matches the LOW-power grid
         self.firmware = FirmwareStore(firmware_dir)
         self.srv = FountainServer(registry, ssl_context=ssl_context,
                                   host=ws_host, port=ws_port, auth_scope=auth_scope)
@@ -145,10 +152,72 @@ class FountainAppServer:
             except Exception as exc:  # noqa: BLE001 — device may drop mid-read
                 LOG.warning("config snapshot %s failed: %s", session.device_id, exc)
         asyncio.create_task(_fetch_config())
+        asyncio.create_task(self._poll_logs(session))
 
     async def _on_disconnect(self, session, _msg) -> None:
         self._state(session.device_id)["online"] = False
         self.event(session.device_id, "connection closed (offline)", "warn")
+
+    # ---- Device-log pull (Logging_v1.md, work package 3) --------------------
+    def _log_store(self, device_id: str, boot_id: int, records: list[dict]) -> None:
+        """Append records persistently (JSONL per device+boot) and mirror the
+        last 200 into the UI shadow."""
+        if not records:
+            return
+        d = self.device_log_dir / device_id
+        d.mkdir(parents=True, exist_ok=True)
+        now = time.time()
+        with (d / f"{boot_id}.jsonl").open("a", encoding="utf-8") as fh:
+            for r in records:
+                fh.write(json.dumps({"rx": round(now, 3), **r},
+                                    separators=(",", ":")) + "\n")
+        buf = self._state(device_id).setdefault("logs", [])
+        buf.extend({"boot_id": boot_id, **r} for r in records)
+        del buf[:-200]
+
+    async def _poll_logs(self, session) -> None:
+        """Pull the device's RAM log ring for the session's lifetime: fast
+        during the boot phase, then on the LOW-power grid; immediately again
+        while a backlog is being drained. Ends with the connection."""
+        device_id = session.device_id
+        st = self._state(device_id)
+        last_seq, boot_id = 0, None
+        started = time.monotonic()
+        await asyncio.sleep(3.0)             # let the connect burst settle
+        while st.get("online"):
+            try:
+                res = await session.log_read(last_seq, max_records=64)
+            except Exception as exc:  # noqa: BLE001 — closed/timeout ends polling
+                LOG.debug("log poll %s ended: %s", device_id, exc)
+                return
+            new_boot = int(res.get("boot_id") or 0)
+            records = res.get("records") or []
+            if new_boot and new_boot != boot_id:
+                if boot_id is not None:
+                    self.event(device_id, f"log: new boot_id {new_boot}", "warn")
+                boot_id, last_seq = new_boot, 0
+                # Previous-boot log (flash tier): fetch + ack once available.
+                try:
+                    prev = await session.log_read_prev()
+                    if prev.get("available"):
+                        self._log_store(device_id, int(prev.get("boot_id") or 0),
+                                        prev.get("records") or [])
+                        await session.log_ack_prev(int(prev.get("boot_id") or 0))
+                except Exception:  # noqa: BLE001 — optional tier, best effort
+                    pass
+                continue                      # re-read from seq 0 for this boot
+            if res.get("overflow"):
+                self.event(device_id,
+                           f"log: ring overflow, gap before seq "
+                           f"{res.get('first_seq_available')}", "warn")
+            self._log_store(device_id, boot_id or 0, records)
+            if records:
+                last_seq = max(int(r.get("s", 0)) for r in records)
+            if len(records) >= 64:
+                continue                      # backlog: drain without delay
+            fast = (time.monotonic() - started) < 60.0
+            await asyncio.sleep(self.log_poll_fast_s if fast
+                                else self.log_poll_slow_s)
 
     async def _on_ota_check(self, session, msg) -> None:
         """Answer the session proof: ota_available (signed) or ota_none."""

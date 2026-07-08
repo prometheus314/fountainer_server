@@ -33,6 +33,14 @@ class MsgType(IntEnum):
     COMMAND_RESULT = 14
     ERROR_REPORT = 15
     DEVICE_ALERT = 16
+    # Logging pull (Logging_v1.md, work package 3). NOTE: added by hand —
+    # fold into fountain_proto_schema/schema.py when the generator is used
+    # again (the generator tree is not part of this repo).
+    LOG_READ = 17
+    LOG_BATCH = 18
+    LOG_READ_PREV = 19
+    LOG_ACK_PREV = 20
+    LOG_ACK_RESULT = 21
 
 
 WIRE_VERSION = 2
@@ -60,6 +68,11 @@ META: dict[str, dict[str, Any]] = {
     "command_result": {"direction": "c2s", "wire": 2, "auth": "none", "request": False, "response": None},
     "error_report": {"direction": "c2s", "wire": 2, "auth": "none", "request": False, "response": None},
     "device_alert": {"direction": "c2s", "wire": 2, "auth": "none", "request": False, "response": None},
+    "log_read": {"direction": "s2c", "wire": 2, "auth": "control", "request": True, "response": "log_batch"},
+    "log_batch": {"direction": "c2s", "wire": 2, "auth": "none", "request": False, "response": None},
+    "log_read_prev": {"direction": "s2c", "wire": 2, "auth": "control", "request": True, "response": "log_batch"},
+    "log_ack_prev": {"direction": "s2c", "wire": 2, "auth": "control", "request": True, "response": "log_ack_result"},
+    "log_ack_result": {"direction": "c2s", "wire": 2, "auth": "none", "request": False, "response": None},
 }
 
 

@@ -28,3 +28,4 @@ Thumbs.db
 .idea/
 .vscode/
 .admin_sessions.json
+DEVICE_LOGS/
