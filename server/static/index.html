@@ -122,6 +122,7 @@ const DP_META = {
   System_RSSI:          {unit:"dBm"},
   Net_Link_Score:       {},
   Net_Link_State:       {bool:["GOOD","POOR"]},
+  Network_Trial_State:  {map:{0:"idle",1:"TESTING…",2:"confirmed",3:"ROLLED BACK"}},
   Net_Offline_Seconds:  {unit:"s"},
   Net_Last_Offline_S:   {unit:"s"},
   System_Memory_Free:   {unit:"B"},
@@ -285,7 +286,8 @@ function card(d){
             <input class="num wval" placeholder="Value">
             <button class="wbtn">dp_write</button>
           </div>
-          <div class="meta">Network_Save: 1 = persist · 2 = persist + reboot · 3 = restore backup</div>
+          <div class="meta">Network_Save: 1 = persist · 2 = persist + reboot · 3 = restore backup ·
+            4 = TRIAL reboot (kept only if the server session returns within 120 s, else auto-rollback)</div>
         </fieldset>
 
         <fieldset><legend>Status messages</legend>${statusBox(d.events)}</fieldset>
