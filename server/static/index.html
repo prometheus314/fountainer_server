@@ -113,6 +113,9 @@ const DP_META = {
   Fon_Run_Time:         {unit:"s"},
   Fon_Remaining_Time:   {unit:"s"},
   Fon_Sensor_Voltage_mV:{unit:"mV"},
+  Fon_Sensor_Noise_mV:  {unit:"mV"},
+  Fon_Anomaly_Score:    {},
+  Fon_Starts_Per_Hour:  {unit:"/h"},
   Ambient_Temperature:  {unit:"°C", dec:1},
   Ambient_Humidity:     {unit:"%rH", dec:1},
   System_Temperature:   {unit:"°C", dec:1},
@@ -226,6 +229,9 @@ function statusBox(events){
 const LOG_LVL = {1:"ERROR",2:"WARN",3:"INFO",4:"DEBUG",5:"TRACE"};
 const LOG_MOD = {1:"system",2:"wlan",3:"pump",4:"ota",5:"event",6:"task",7:"app",8:"idf"};
 const LOG_EVT = {1:"", 100:"boot",101:"ready",102:"low memory",103:"fatal",
+  120:"climate sensor",121:"nvs save failed",
+  700:"wd timeout",701:"wd recovered",702:"wd reboot",703:"wd brake",
+  704:"wd boot diagnosis",
   200:"wlan connected",201:"wlan disconnected",202:"session ready",203:"session lost",
   300:"ota started",301:"ota applied",302:"ota failed",303:"ota unsigned rejected",
   400:"pump state",401:"pump fault",402:"pump fault cleared",
