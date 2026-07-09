@@ -160,8 +160,21 @@ class DeviceSession:
             raise AuthError("replay")
 
     # ---- Handshake ---------------------------------------------------------
+    # A connection that completes TCP/TLS/WS upgrade but then goes SILENT
+    # (half-open leftovers after a device power loss) must not park the
+    # handler until the sluggish WS ping timeout (~120 s): the server-side
+    # heartbeat watchdog only starts AFTER the handshake, so the two recv()
+    # below get their own deadline. A healthy device sends hello + the
+    # session proof within well under a second.
+    HANDSHAKE_TIMEOUT_S = 15.0
+
     async def handshake(self) -> bool:
-        raw = await self.ws.recv()
+        try:
+            raw = await asyncio.wait_for(self.ws.recv(), self.HANDSHAKE_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            LOG.warning("handshake timeout (%s): no hello", self.device_id)
+            await self.ws.close(4000, "handshake timeout")
+            return False
         hello = json.loads(raw)
         if hello.get("type") != "hello":
             await self.ws.close(4000, "expected hello")
@@ -190,7 +203,13 @@ class DeviceSession:
             in_reply_to=hello.get("msg_id")))
 
         # Session proof: the first c2s message (ota_check) must carry valid auth.
-        first = json.loads(await self.ws.recv())
+        try:
+            first = json.loads(await asyncio.wait_for(self.ws.recv(),
+                                                      self.HANDSHAKE_TIMEOUT_S))
+        except asyncio.TimeoutError:
+            LOG.warning("handshake timeout (%s): no session proof", self.device_id)
+            await self.ws.close(4000, "handshake timeout")
+            return False
         _wire("c2s", first)
         try:
             self._verify_c2s(first)
