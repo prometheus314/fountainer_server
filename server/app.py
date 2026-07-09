@@ -135,7 +135,7 @@ class FountainAppServer:
             "Backup_DHCP", "Backup_IP_Address", "Backup_Subnetmask",
             "Backup_Gateway", "Backup_Server", "Backup_Server_Port",
             "Backup_SSID",
-            "Device_SW_Version", "Device_HW_Version",
+            "Device_SW_Version", "Device_HW_Version", "Device_Serial_Number",
         ]
 
         async def _fetch_config() -> None:
