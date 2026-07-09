@@ -207,7 +207,12 @@ class FountainServer:
                 self._handler, self.host, self.port, ssl=self.ssl,
                 process_request=self._process_request,
                 subprotocols=["fountain"],
-                ping_interval=30, ping_timeout=90, max_size=8192):
+                # max_size: a full log_batch (128 records with long texts)
+                # runs to ~30 KiB. The former 8 KiB limit closed the
+                # connection with a SILENT 1009 as soon as a device with a
+                # full ring answered the first log_read — endless
+                # connect/kill loop (found live 2026-07-09).
+                ping_interval=30, ping_timeout=90, max_size=65536):
             LOG.info("%s://%s:%d/ws (scope=%s)",
                      "wss" if self.ssl else "ws", self.host, self.port, self.auth_scope)
             yield self
