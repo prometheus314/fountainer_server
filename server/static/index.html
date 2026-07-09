@@ -89,52 +89,33 @@ const STATE = {0:"Init",1:"Off",2:"On",3:"Auto",4:"Manual",5:"Fault"};
 const RESET = {0:"unknown",1:"power-on",2:"ext pin",3:"software",4:"panic",
                5:"int-WDT",6:"task-WDT",7:"WDT",8:"deep sleep",9:"brownout",
                10:"SDIO",11:"USB",12:"JTAG"};
-// Value formatting per datapoint (unit/decimals/mapping). The table shows
-// the EXACT ESP32 datapoint names; these are value hints only.
+// Value formatting per datapoint (unit/decimals/mapping): GENERATED from
+// dp_list.def by tools/lint_datapoints.py -> /static/datapoints_meta.json.
+// Only the value-name tables live here; map=<name> annotations refer to them.
 const DEMAND = {0:"none",1:"unknown",2:"hand",3:"tank",4:"LEAK?",5:"PIPE BREAK",6:"sensor"};
 const FAULT  = {0:"none",1:"sensor",2:"critical low",3:"max runtime",4:"dry run",5:"starts/hour"};
-const DP_META = {
-  Fon_Current_Pressure: {unit:"bar", dec:2},
-  Fon_Current_State:    {map:STATE},
-  Fon_Relay_Output:     {bool:["off","ON"]},
-  Fon_Pressure_Filtered:{unit:"bar", dec:2},
-  Fon_Pressure_Slope:   {unit:"bar/s", dec:3},
-  Fon_Demand_State:     {map:DEMAND},
-  Fon_Fault_Code:       {map:FAULT},
-  Fon_Event_Duration:   {unit:"s"},
-  Fon_Est_Flow_L_Min:   {unit:"l/min", dec:1},
-  Fon_Est_Volume_Total: {unit:"l", dec:1},
-  Fon_Sensor_Range_Bar: {unit:"bar", dec:2},
-  Fon_Hand_Min_Pressure:{unit:"bar", dec:2},
-  Fon_Hand_Max_Pressure:{unit:"bar", dec:2},
-  Fon_Tank_Min_Pressure:{unit:"bar", dec:2},
-  Fon_Tank_Max_Pressure:{unit:"bar", dec:2},
-  Fon_Min_Off_Time:     {unit:"s"},
-  Fon_Run_Time:         {unit:"s"},
-  Fon_Remaining_Time:   {unit:"s"},
-  Fon_Sensor_Voltage_mV:{unit:"mV"},
-  Fon_Sensor_Noise_mV:  {unit:"mV"},
-  Fon_Anomaly_Score:    {},
-  Fon_Starts_Per_Hour:  {unit:"/h"},
-  Ambient_Temperature:  {unit:"°C", dec:1},
-  Ambient_Humidity:     {unit:"%rH", dec:1},
-  System_Temperature:   {unit:"°C", dec:1},
-  System_RSSI:          {unit:"dBm"},
-  Net_Link_Score:       {},
-  Net_Link_State:       {bool:["GOOD","POOR"]},
-  Network_Trial_State:  {map:{0:"idle",1:"TESTING…",2:"confirmed",3:"ROLLED BACK"}},
-  Net_Offline_Seconds:  {unit:"s"},
-  Net_Last_Offline_S:   {unit:"s"},
-  System_Memory_Free:   {unit:"B"},
-  System_Min_Memory_Free:{unit:"B"},
-  System_Flash_Free:    {unit:"B"},
-  System_Utilization:   {unit:"%"},
-  System_Uptime:        {unit:"s"},
-  System_Reset_Reason:  {map:RESET},
-  System_Power_Mode:    {map:{0:"HIGH (160 MHz)",1:"LOW (80 MHz, PS)"}},
-  Network_DHCP:         {bool:["false (static)","true (DHCP)"]},
-  Backup_DHCP:          {bool:["false (static)","true (DHCP)"]},
+const MAPS = {
+  state: STATE, demand: DEMAND, fault: FAULT, reset: RESET,
+  onoff: {0:"off",1:"ON"},
+  linkstate: {0:"GOOD",1:"POOR"},
+  trial: {0:"idle",1:"TESTING…",2:"confirmed",3:"ROLLED BACK"},
+  power: {0:"HIGH (160 MHz)",1:"LOW (80 MHz, PS)"},
+  dhcp:  {0:"false (static)",1:"true (DHCP)"},
 };
+let DP_META = {};
+let WRITABLE = [];
+async function loadMeta(){
+  const raw = await (await fetch("/static/datapoints_meta.json")).json();
+  DP_META = {}; WRITABLE = [];
+  for (const [name, v] of Object.entries(raw)){
+    const m = {};
+    if (v.unit) m.unit = v.unit;
+    if (v.dec != null) m.dec = v.dec;
+    if (v.map) m.map = MAPS[v.map] || {};
+    DP_META[name] = m;
+    if (v.access === "RW") WRITABLE.push(name);
+  }
+}
 // Group order of the full table (prefix-based, as in dp_list.def)
 const DP_GROUPS = ["Device_","System_","Ambient_","Fon_","Network_","Backup_"];
 const CMD = [
@@ -145,19 +126,7 @@ const CMD = [
   { cmd:"restart",                    label:"Restart pump cycle", cls:"warn" },
   { cmd:"reboot",                     label:"Restart device (reboot)", cls:"danger" },
 ];
-const WRITABLE = ["Fon_Max_On_Time","Fon_Min_On_Time","Fon_Report_Interval",
-                  "Fon_Min_Pressure","Fon_Max_Pressure","Fon_Alert_High_Pressure",
-                  "Network_DHCP","Network_IP_Address","Network_Subnetmask",
-                  "Network_Gateway","Network_Server","Network_Server_Port",
-                  "Network_SSID","Network_Password","Network_Save",
-                  "Log_Enabled","Log_Runtime_Level","Log_Flash_Level","Log_Command",
-                  "Fon_Fault_Ack","Fon_Event_Label","Fon_Sensor_Range_Bar",
-                  "Fon_Sensor_Scale","Fon_Sensor_Offset","Fon_Filter_Alpha",
-                  "Fon_Min_Off_Time","Fon_Max_Starts_Per_Hour",
-                  "Fon_Hand_Min_Pressure","Fon_Hand_Max_Pressure",
-                  "Fon_Tank_Min_Pressure","Fon_Tank_Max_Pressure",
-                  "Fon_Flow_K_Hand","Fon_Flow_K_Tank","Fon_Alert_Low_Pressure",
-                  "Net_PS_Override"];
+/* WRITABLE is derived from the generated meta (access == RW) in loadMeta(). */
 
 async function api(path, body){
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
@@ -183,8 +152,8 @@ function fmtVal(key, val){
   const m = DP_META[key] || {};
   let disp;
   if (val===undefined || val===null || val==="") disp = "—";
-  else if (m.map) disp = (m.map[val] !== undefined) ? `${val} <small>(${m.map[val]})</small>` : val;
-  else if (m.bool) disp = m.bool[val?1:0];
+  else if (m.map) disp = (m.map[typeof val==="boolean" ? (val?1:0) : val] !== undefined)
+      ? `${val} <small>(${m.map[typeof val==="boolean" ? (val?1:0) : val]})</small>` : val;
   else if (m.dec!=null && typeof val==="number") disp = val.toFixed(m.dec);
   else disp = val;
   const unit = m.unit ? ` <small>${m.unit}</small>` : "";
@@ -330,7 +299,7 @@ async function refresh(){
     if (fwBox.value !== fwText) fwBox.value = fwText;
   } finally { busy=false; }
 }
-refresh();
+loadMeta().then(refresh);       /* meta first: units/maps/WRITABLE dropdown */
 setInterval(refresh, 3000);
 </script>
 </body>
