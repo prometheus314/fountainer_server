@@ -28,6 +28,11 @@ from pathlib import Path
 class _QuietHandler(SimpleHTTPRequestHandler):
     """SimpleHTTPRequestHandler with quiet logging and the correct MIME type for .bin."""
 
+    # Socket timeout for the whole request INCLUDING the deferred TLS
+    # handshake (see start()): a client that connects but never handshakes
+    # must release its handler thread instead of idling forever.
+    timeout = 30
+
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
         ".bin": "application/octet-stream",
@@ -64,8 +69,17 @@ class FirmwareHTTPServer:
         handler = partial(_QuietHandler, directory=self.directory)
         self._httpd = ThreadingHTTPServer((self.host, self.port), handler)
         if self.ssl_context is not None:    # TLS (incl. optional mTLS client check)
+            # do_handshake_on_connect=False is essential: with the default,
+            # the TLS handshake runs inside accept() in the SINGLE listener
+            # thread — one client that connects and then stalls (observed
+            # live 2026-07-09 after a device-side connection storm) blocks
+            # accept() forever, the backlog fills up and EVERY subsequent
+            # OTA download times out (begin_failed). Deferred, the handshake
+            # happens on first recv in the per-request handler thread, and
+            # the handler timeout (30 s) reaps stalled clients.
             self._httpd.socket = self.ssl_context.wrap_socket(
-                self._httpd.socket, server_side=True)
+                self._httpd.socket, server_side=True,
+                do_handshake_on_connect=False)
         self._thread = threading.Thread(target=self._httpd.serve_forever,
                                         name="firmware-http", daemon=True)
         self._thread.start()

@@ -120,6 +120,10 @@ const DP_META = {
   Ambient_Humidity:     {unit:"%rH", dec:1},
   System_Temperature:   {unit:"°C", dec:1},
   System_RSSI:          {unit:"dBm"},
+  Net_Link_Score:       {},
+  Net_Link_State:       {bool:["GOOD","POOR"]},
+  Net_Offline_Seconds:  {unit:"s"},
+  Net_Last_Offline_S:   {unit:"s"},
   System_Memory_Free:   {unit:"B"},
   System_Min_Memory_Free:{unit:"B"},
   System_Flash_Free:    {unit:"B"},
@@ -151,7 +155,8 @@ const WRITABLE = ["Fon_Max_On_Time","Fon_Min_On_Time","Fon_Report_Interval",
                   "Fon_Min_Off_Time","Fon_Max_Starts_Per_Hour",
                   "Fon_Hand_Min_Pressure","Fon_Hand_Max_Pressure",
                   "Fon_Tank_Min_Pressure","Fon_Tank_Max_Pressure",
-                  "Fon_Flow_K_Hand","Fon_Flow_K_Tank","Fon_Alert_Low_Pressure"];
+                  "Fon_Flow_K_Hand","Fon_Flow_K_Tank","Fon_Alert_Low_Pressure",
+                  "Net_PS_Override"];
 
 async function api(path, body){
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},
@@ -233,6 +238,7 @@ const LOG_EVT = {1:"", 100:"boot",101:"ready",102:"low memory",103:"fatal",
   700:"wd timeout",701:"wd recovered",702:"wd reboot",703:"wd brake",
   704:"wd boot diagnosis",
   200:"wlan connected",201:"wlan disconnected",202:"session ready",203:"session lost",
+  210:"LINK POOR",211:"link recovered",212:"net sample",
   300:"ota started",301:"ota applied",302:"ota failed",303:"ota unsigned rejected",
   400:"pump state",401:"pump fault",402:"pump fault cleared",
   410:"pm sample",411:"pm event summary",412:"event label",413:"relay fail",
