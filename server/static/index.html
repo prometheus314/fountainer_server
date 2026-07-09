@@ -91,10 +91,25 @@ const RESET = {0:"unknown",1:"power-on",2:"ext pin",3:"software",4:"panic",
                10:"SDIO",11:"USB",12:"JTAG"};
 // Value formatting per datapoint (unit/decimals/mapping). The table shows
 // the EXACT ESP32 datapoint names; these are value hints only.
+const DEMAND = {0:"none",1:"unknown",2:"hand",3:"tank",4:"LEAK?",5:"PIPE BREAK",6:"sensor"};
+const FAULT  = {0:"none",1:"sensor",2:"critical low",3:"max runtime",4:"dry run",5:"starts/hour"};
 const DP_META = {
   Fon_Current_Pressure: {unit:"bar", dec:2},
   Fon_Current_State:    {map:STATE},
   Fon_Relay_Output:     {bool:["off","ON"]},
+  Fon_Pressure_Filtered:{unit:"bar", dec:2},
+  Fon_Pressure_Slope:   {unit:"bar/s", dec:3},
+  Fon_Demand_State:     {map:DEMAND},
+  Fon_Fault_Code:       {map:FAULT},
+  Fon_Event_Duration:   {unit:"s"},
+  Fon_Est_Flow_L_Min:   {unit:"l/min", dec:1},
+  Fon_Est_Volume_Total: {unit:"l", dec:1},
+  Fon_Sensor_Range_Bar: {unit:"bar", dec:2},
+  Fon_Hand_Min_Pressure:{unit:"bar", dec:2},
+  Fon_Hand_Max_Pressure:{unit:"bar", dec:2},
+  Fon_Tank_Min_Pressure:{unit:"bar", dec:2},
+  Fon_Tank_Max_Pressure:{unit:"bar", dec:2},
+  Fon_Min_Off_Time:     {unit:"s"},
   Fon_Run_Time:         {unit:"s"},
   Fon_Remaining_Time:   {unit:"s"},
   Fon_Sensor_Voltage_mV:{unit:"mV"},
@@ -127,7 +142,13 @@ const WRITABLE = ["Fon_Max_On_Time","Fon_Min_On_Time","Fon_Report_Interval",
                   "Network_DHCP","Network_IP_Address","Network_Subnetmask",
                   "Network_Gateway","Network_Server","Network_Server_Port",
                   "Network_SSID","Network_Password","Network_Save",
-                  "Log_Enabled","Log_Runtime_Level","Log_Flash_Level","Log_Command"];
+                  "Log_Enabled","Log_Runtime_Level","Log_Flash_Level","Log_Command",
+                  "Fon_Fault_Ack","Fon_Event_Label","Fon_Sensor_Range_Bar",
+                  "Fon_Sensor_Scale","Fon_Sensor_Offset","Fon_Filter_Alpha",
+                  "Fon_Min_Off_Time","Fon_Max_Starts_Per_Hour",
+                  "Fon_Hand_Min_Pressure","Fon_Hand_Max_Pressure",
+                  "Fon_Tank_Min_Pressure","Fon_Tank_Max_Pressure",
+                  "Fon_Flow_K_Hand","Fon_Flow_K_Tank","Fon_Alert_Low_Pressure"];
 
 async function api(path, body){
   const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"},

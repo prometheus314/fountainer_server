@@ -119,6 +119,13 @@ class DeviceSession:
         return await self.request("dp_read", {"names": names})
 
     async def dp_write(self, dp: dict) -> dict:
+        # Canonicalization guard: the firmware re-prints the received body
+        # with cJSON before verifying the MAC, and cJSON renders integral
+        # doubles WITHOUT the fraction ("10", not "10.0"). Send integral
+        # floats as ints so frame, our MAC base and the device's re-print
+        # agree (a 10.0 would otherwise be rejected as mac_mismatch).
+        dp = {k: (int(v) if isinstance(v, float) and v.is_integer() else v)
+              for k, v in dp.items()}
         return await self.request("dp_write", {"dp": dp})
 
     async def command(self, command: str, **kw) -> dict:
