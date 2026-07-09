@@ -251,20 +251,36 @@ class SimulatedDevice:
             "dropped_count": 0, "overflow": False, "records": recs})
 
     async def _handle_log_read_prev(self, ws, msg: dict) -> None:
+        # Mirrors the firmware's flash tier: a previous-boot slot is served
+        # until it gets acknowledged.
         if not self._verify_s2c(msg):
+            return
+        if getattr(self, "_prev_acked", False):
+            await self._send(ws, {
+                "v": 2, "type": "log_batch", "ts": _now_ms(),
+                "serial": self.serial, "in_reply_to": msg.get("msg_id"),
+                "boot_id": 0, "available": False, "records": []})
             return
         await self._send(ws, {
             "v": 2, "type": "log_batch", "ts": _now_ms(), "serial": self.serial,
-            "in_reply_to": msg.get("msg_id"), "boot_id": 0,
-            "available": False, "records": []})
+            "in_reply_to": msg.get("msg_id"), "boot_id": 0xDEAD01,
+            "available": True, "records": [
+                {"s": 90, "u": 55000, "ev": 700, "mod": 1, "lvl": 2,
+                 "a": [0, 5], "t": "wd timeout"},
+                {"s": 91, "u": 56000, "ev": 702, "mod": 1, "lvl": 1,
+                 "a": [0, 130], "t": "wd reboot"}]})
 
     async def _handle_log_ack_prev(self, ws, msg: dict) -> None:
         if not self._verify_s2c(msg):
             return
+        ok = int(msg.get("boot_id") or 0) in (0, 0xDEAD01) and \
+            not getattr(self, "_prev_acked", False)
+        if ok:
+            self._prev_acked = True
         await self._send(ws, {
             "v": 2, "type": "log_ack_result", "ts": _now_ms(),
             "serial": self.serial, "in_reply_to": msg.get("msg_id"),
-            "ok": False})
+            "ok": ok})
 
     # ---- Loops -------------------------------------------------------------
     async def _telemetry_loop(self, ws, stop: asyncio.Event) -> None:

@@ -71,9 +71,15 @@ async def _scenario():
                 res2 = await session.log_read(2)
                 assert [r["s"] for r in res2["records"]] == [3, 4]
 
-                # Previous boot: flash tier off -> not available.
+                # Previous boot (flash tier): served until acknowledged.
                 prev = await session.log_read_prev()
-                assert prev.get("available") is False
+                assert prev.get("available") is True
+                assert prev["boot_id"] == 0xDEAD01
+                assert [r["ev"] for r in prev["records"]] == [700, 702]
+                ack = await session.log_ack_prev(prev["boot_id"])
+                assert ack.get("ok") is True
+                prev2 = await session.log_read_prev()
+                assert prev2.get("available") is False   # slot reclaimed
 
                 # Poller (started on connect, fast cadence in the test):
                 # UI shadow filled + JSONL persisted with the boot_id name.
