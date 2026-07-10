@@ -14,6 +14,12 @@
   "access": "RO",
   "persist": "STATIC"
  },
+ "Device_Build_Version": {
+  "type": "U64",
+  "access": "RO",
+  "persist": "STATIC",
+  "fmt": "datetime"
+ },
  "System_Temperature": {
   "type": "F32",
   "access": "RO",

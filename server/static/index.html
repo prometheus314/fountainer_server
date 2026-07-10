@@ -112,6 +112,7 @@ async function loadMeta(){
     if (v.unit) m.unit = v.unit;
     if (v.dec != null) m.dec = v.dec;
     if (v.map) m.map = MAPS[v.map] || {};
+    if (v.fmt) m.fmt = v.fmt;
     DP_META[name] = m;
     if (v.access === "RW") WRITABLE.push(name);
   }
@@ -154,6 +155,11 @@ function fmtVal(key, val){
   if (val===undefined || val===null || val==="") disp = "—";
   else if (m.map) disp = (m.map[typeof val==="boolean" ? (val?1:0) : val] !== undefined)
       ? `${val} <small>(${m.map[typeof val==="boolean" ? (val?1:0) : val]})</small>` : val;
+  else if (m.fmt==="datetime"){
+      /* U64 arrives as 16-digit hex on the wire (spec 4.1) — parse both. */
+      const n = typeof val==="number" ? val : parseInt(String(val), 16);
+      disp = (n>0) ? `${new Date(n).toLocaleString()} <small>(${val})</small>` : val;
+  }
   else if (m.dec!=null && typeof val==="number") disp = val.toFixed(m.dec);
   else disp = val;
   const unit = m.unit ? ` <small>${m.unit}</small>` : "";
