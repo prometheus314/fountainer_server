@@ -229,6 +229,9 @@ class FountainAppServer:
         if img is None:
             LOG.info("ota_check %s: currently on %s, no update", device_id, current)
             self.event(device_id, f"ota_check: currently on {current}, no update")
+            # Device is current -> any lingering ota_status (e.g. a failed
+            # attempt at an image that has since been removed) is history.
+            self._state(device_id).pop("ota_status", None)
             await session.send("ota_none", in_reply_to=msg.get("msg_id"))
             return
         url = self.firmware_url(img.filename)
