@@ -252,6 +252,19 @@
   "access": "RW",
   "persist": "VOLATILE"
  },
+ "Fon_Pressure_Manual": {
+  "type": "BOOL",
+  "access": "RW",
+  "persist": "VOLATILE",
+  "map": "onoff"
+ },
+ "Fon_Pressure_Value": {
+  "type": "F32",
+  "access": "RW",
+  "persist": "VOLATILE",
+  "unit": "bar",
+  "dec": 2
+ },
  "Fon_Min_Pressure": {
   "type": "F32",
   "access": "RW",
