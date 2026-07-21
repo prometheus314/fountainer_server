@@ -29,6 +29,11 @@
   button:hover { background:#475569; } button:disabled { opacity:.4; cursor:not-allowed; }
   button.pri { background:#3b82f6; } button.pri:hover { background:#2563eb; }
   button.warn { background:#b45309; } button.danger { background:#b91c1c; }
+  /* Datapoint view segmented toggle (Status / AllDatapoints) */
+  .dptoggle { gap:.3rem; margin:0 0 .6rem; }
+  button.seg { background:#0b1220; border:1px solid var(--line); color:var(--mut); }
+  button.seg:hover { background:#162033; }
+  button.seg.active { background:#3b82f6; border-color:#3b82f6; color:#fff; }
   input, select { padding:.4rem; border-radius:7px; border:1px solid var(--line);
                   background:var(--bg); color:var(--fg); font-size:.82rem; }
   input.num { width:5rem; }
@@ -176,13 +181,32 @@ function fmtAge(s){
 /* Full datapoint table: EXACT ESP32 names | value | last update. While the
  * device is offline or right after a device restart (server clears its
  * shadow on a fresh session) values render as "n.a.". */
-function dpTable(d){
+const grpOf = k => { const i = DP_GROUPS.findIndex(p=>k.startsWith(p)); return i<0 ? DP_GROUPS.length : i; };
+/* STABLE row order: driven by DP_META (ALL datapoints, definition order) so
+ * every datapoint keeps a FIXED position — a late-arriving value can no longer
+ * insert a row and shift everything below it. Any dp key not in the meta
+ * (stale meta) is appended at the end, still deterministically. */
+function dpKeysStable(dp){
+  const metaKeys = Object.keys(DP_META);
+  const extra = Object.keys(dp).filter(k => !(k in DP_META));
+  const all = metaKeys.concat(extra);
+  return all.sort((a,b)=> grpOf(a)-grpOf(b) || a.localeCompare(b));
+}
+/* "Status" view: Fon_Current_Pressure + all Ambient_* + System_Temperature
+ * + all Device_* datapoints. "all" shows everything. */
+function inStatusView(k){
+  return k === "Fon_Current_Pressure" || k === "System_Temperature"
+      || k.startsWith("Ambient_") || k.startsWith("Device_");
+}
+/* Per-device view mode; survives the 3-s grid rebuild. Default: Status. */
+const viewMode = {};
+
+function dpTable(d, mode){
   const dp = d.dp || {}, ages = d.dp_ages || {};
-  const keys = Object.keys(dp);
+  let keys = dpKeysStable(dp);
+  if (mode === "status") keys = keys.filter(inStatusView);
   if (!keys.length)
-    return "<div class='meta'>— no datapoints received yet (n.a.) —</div>";
-  const grpOf = k => { const i = DP_GROUPS.findIndex(p=>k.startsWith(p)); return i<0 ? DP_GROUPS.length : i; };
-  keys.sort((a,b)=> grpOf(a)-grpOf(b) || a.localeCompare(b));
+    return "<div class='meta'>— no datapoints —</div>";
   let rows = "", lastGrp = -1;
   for (const k of keys){
     const g = grpOf(k);
@@ -190,9 +214,11 @@ function dpTable(d){
       rows += `<tr class="grp"><td colspan="3">${DP_GROUPS[g].replace("_","")}</td></tr>`;
       lastGrp = g;
     }
-    const val = d.online ? `<td class="val">${fmtVal(k, dp[k])}</td>`
-                         : `<td class="val na">n.a.</td>`;
-    rows += `<tr><td class="name">${k}</td>${val}<td class="age">${d.online?fmtAge(ages[k]):"—"}</td></tr>`;
+    const has = k in dp;
+    const val = (d.online && has) ? `<td class="val">${fmtVal(k, dp[k])}</td>`
+                                  : `<td class="val na">n.a.</td>`;
+    const age = (d.online && has) ? fmtAge(ages[k]) : "—";
+    rows += `<tr><td class="name">${k}</td>${val}<td class="age">${age}</td></tr>`;
   }
   return `<div class="dpwrap"><table class="dptable">
     <thead><tr><th>Datapoint</th><th>Value</th><th>Updated</th></tr></thead>
@@ -270,7 +296,13 @@ function card(d){
         <div class="res"></div>
       </div>
       <div class="col-right">
-        <fieldset style="margin-top:0"><legend>Datapoints</legend>${dpTable(d)}</fieldset>
+        <fieldset style="margin-top:0"><legend>Datapoints</legend>
+          <div class="row dptoggle">
+            <button class="seg segstatus">Status</button>
+            <button class="seg segall">AllDatapoints</button>
+          </div>
+          <div class="dpview">${dpTable(d, viewMode[d.device_id]||"status")}</div>
+        </fieldset>
       </div>
     </div>`;
 
@@ -282,7 +314,22 @@ function card(d){
   div.querySelector(".readbtn").onclick=()=>dpRead(d.device_id,res);
   div.querySelector(".wbtn").onclick=()=>dpWrite(d.device_id,div.querySelector(".wsel").value,div.querySelector(".wval").value,res);
   div.querySelector(".otabtn").onclick=()=>otaCancel(d.device_id,res);
-  if (!d.online) div.querySelectorAll("button").forEach(b=>b.disabled=true);
+
+  /* Datapoint view toggle (Status / AllDatapoints). Re-renders only the
+   * table in place; the mode is remembered per device across refreshes. */
+  const dpview = div.querySelector(".dpview");
+  const segS = div.querySelector(".segstatus"), segA = div.querySelector(".segall");
+  const applyMode = m => {
+    viewMode[d.device_id] = m;
+    segS.classList.toggle("active", m==="status");
+    segA.classList.toggle("active", m!=="status");
+    dpview.innerHTML = dpTable(d, m);
+  };
+  segS.onclick = () => applyMode("status");
+  segA.onclick = () => applyMode("all");
+  applyMode(viewMode[d.device_id] || "status");
+
+  if (!d.online) div.querySelectorAll(".col-left button").forEach(b=>b.disabled=true);
   return div;
 }
 
