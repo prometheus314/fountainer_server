@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -33,6 +34,14 @@ from .ota import FirmwareStore
 from .web import AdminWeb
 
 LOG = logging.getLogger("fountain.app")
+
+# Idle window for the offline watchdog while the device announces slow mode
+# (System_Power_Mode=LOW or Net_Link_State=POOR): the firmware then sends
+# heartbeat + dp_report on a shared 60 s grid, so the window must cover two
+# missed grid slots plus jitter. Normal operation keeps the fast
+# FOUNTAIN_HEARTBEAT_TIMEOUT_MS (default 20 s) from fountain_proto.server.
+IDLE_TIMEOUT_SLOW_MS = int(os.environ.get("FOUNTAIN_HEARTBEAT_TIMEOUT_SLOW_MS",
+                                          "150000"))
 
 
 class FountainAppServer:
@@ -77,6 +86,7 @@ class FountainAppServer:
         self.srv.on("ota_status", self._on_ota_status)
         self.srv.on_connect(self._on_connect)
         self.srv.on_disconnect(self._on_disconnect)
+        self.srv.idle_timeout_ms = self._idle_timeout_ms
 
     # ---- URLs --------------------------------------------------------------
     @property
@@ -93,6 +103,29 @@ class FountainAppServer:
     # ---- State helpers -----------------------------------------------------
     def _state(self, device_id: str) -> dict[str, Any]:
         return self.device_state.setdefault(device_id, {})
+
+    def _idle_timeout_ms(self, device_id: str) -> int:
+        """Offline-watchdog window for this device.
+
+        The fast window only applies while there is FRESH evidence of normal
+        mode: System_Power_Mode=HIGH and Net_Link_State=GOOD, both received
+        within the last 15 s (normal cadence reports every 10 s, so the
+        evidence is always fresh then). Everything else — slow mode announced,
+        shadow still empty after a reconnect, or evidence gone stale because
+        the device just switched onto the 60 s grid (mode points are not
+        delta-eligible, so the switch itself arrives only with the next grid
+        report) — falls back to the relaxed window."""
+        from fountain_proto.server import HEARTBEAT_TIMEOUT_MS
+        st = self.device_state.get(device_id, {})
+        dp, ts = st.get("dp", {}), st.get("dp_ts", {})
+        now = time.time()
+
+        def fresh_normal(name: str) -> bool:
+            return dp.get(name) == 0 and (now - ts.get(name, 0)) <= 15.0
+
+        if fresh_normal("System_Power_Mode") and fresh_normal("Net_Link_State"):
+            return HEARTBEAT_TIMEOUT_MS
+        return IDLE_TIMEOUT_SLOW_MS
 
     def event(self, device_id: str, text: str, level: str = "info") -> None:
         """Write a status message into the device event buffer (for the UI box)."""

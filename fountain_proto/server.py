@@ -44,6 +44,12 @@ import os as _os
 # healthy connection. Check interval 5 s. Both overridable via env.
 HEARTBEAT_TIMEOUT_MS = int(_os.environ.get("FOUNTAIN_HEARTBEAT_TIMEOUT_MS", "20000"))
 WATCHDOG_INTERVAL_S = float(_os.environ.get("FOUNTAIN_WATCHDOG_INTERVAL_S", "5"))
+# The 20 s default assumes the normal-operation cadence (dp_report every 10 s).
+# In the firmware's slow mode (power LOW / link POOR) heartbeat AND report
+# collapse onto a 60 s grid, so a fixed 20 s window would kick a healthy idle
+# device between two grid slots. The application layer knows the device's
+# announced mode (System_Power_Mode / Net_Link_State shadow) and can therefore
+# supply a per-device window via the `idle_timeout_ms` hook on FountainServer.
 
 
 async def _close_quietly(ws) -> None:
@@ -65,6 +71,9 @@ class FountainServer:
         self.auth_scope = auth_scope
         self.sessions: dict[str, DeviceSession] = {}
         self._callbacks: dict[str, Callback] = {}
+        # Optional hook: device_id -> idle window in ms for the heartbeat
+        # watchdog. None -> fixed HEARTBEAT_TIMEOUT_MS (see note above).
+        self.idle_timeout_ms = None
 
     # ---- Event callbacks (e.g. "dp_report", "device_alert", "heartbeat") ----
     def on(self, msg_type: str, cb: Callback) -> None:
@@ -106,10 +115,13 @@ class FountainServer:
         (instead of first waiting for the ws.close() that is sluggish on a dead socket)."""
         while True:
             await asyncio.sleep(WATCHDOG_INTERVAL_S)
+            limit_ms = HEARTBEAT_TIMEOUT_MS
+            if self.idle_timeout_ms is not None:
+                limit_ms = self.idle_timeout_ms(session.device_id)
             idle_ms = now_ms() - session.last_rx_ms
-            if idle_ms > HEARTBEAT_TIMEOUT_MS:
-                LOG.warning("device %s: no data/heartbeats for %.0fs -> offline",
-                            session.device_id, idle_ms / 1000)
+            if idle_ms > limit_ms:
+                LOG.warning("device %s: no data/heartbeats for %.0fs (limit %.0fs) -> offline",
+                            session.device_id, idle_ms / 1000, limit_ms / 1000)
                 return
 
     async def _recv_loop(self, ws, session: DeviceSession) -> None:
