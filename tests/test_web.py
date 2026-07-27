@@ -112,6 +112,16 @@ async def _scenario():
                     async with s.post(f"{base}/api/command",
                                       json={"device_id": DID, "command": "drop_table"}) as r:
                         assert r.status == 400
+
+                    # 8) chart history: known device -> samples list;
+                    #    unknown device -> 400
+                    async with s.get(f"{base}/api/history",
+                                     params={"device_id": DID}) as r:
+                        assert r.status == 200
+                        assert isinstance((await r.json())["samples"], list)
+                    async with s.get(f"{base}/api/history",
+                                     params={"device_id": "nope"}) as r:
+                        assert r.status == 400
             finally:
                 stop.set()
                 task.cancel()

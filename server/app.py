@@ -43,6 +43,11 @@ LOG = logging.getLogger("fountain.app")
 IDLE_TIMEOUT_SLOW_MS = int(os.environ.get("FOUNTAIN_HEARTBEAT_TIMEOUT_SLOW_MS",
                                           "150000"))
 
+# Pressure/relay samples kept per device for the admin-UI live chart.
+# Delta reports arrive at up to 1 Hz while the pressure moves, so 3600
+# samples cover at least the last hour of activity.
+HIST_MAX_SAMPLES = int(os.environ.get("FOUNTAIN_HIST_MAX_SAMPLES", "3600"))
+
 
 class FountainAppServer:
     def __init__(self, registry: DeviceRegistry, firmware_dir: str | Path, *,
@@ -282,6 +287,18 @@ class FountainAppServer:
         LOG.info("dp_report %s: state=%s relay=%s p=%s",
                  session.device_id, STATE_LABELS.get(st, st),
                  dp.get("Fon_Relay_Output"), dp.get("Fon_Current_Pressure"))
+        # Live-chart history: one sample per report that touched pressure or
+        # relay, taken from the MERGED shadow so each sample is complete even
+        # when only a delta arrived. Ring-capped; served via /api/history.
+        if "Fon_Current_Pressure" in dp or "Fon_Relay_Output" in dp:
+            shadow = self._state(session.device_id).get("dp", {})
+            hist = self._state(session.device_id).setdefault("hist", [])
+            hist.append({
+                "t": int(time.time() * 1000),
+                "p": shadow.get("Fon_Current_Pressure"),
+                "r": 1 if shadow.get("Fon_Relay_Output") else 0,
+            })
+            del hist[:-HIST_MAX_SAMPLES]
 
     async def _on_heartbeat(self, session, msg) -> None:
         s = self._state(session.device_id)

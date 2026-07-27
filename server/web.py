@@ -171,6 +171,18 @@ class AdminWeb:
                     for im in self.app.firmware.list_images()]
         return web.json_response({"devices": out, "firmware": firmware})
 
+    async def api_history(self, request):
+        """Pressure/relay samples for the live chart. Incremental via
+        ?since=<t_ms>: only samples newer than the client's last one."""
+        did = request.query.get("device_id")
+        if not did or did not in self.app.registry:
+            return web.json_response({"error": "unknown device"}, status=400)
+        since = int(request.query.get("since", "0"))
+        hist = self.app.device_state.get(did, {}).get("hist", [])
+        if since:
+            hist = [s for s in hist if s["t"] > since]
+        return web.json_response({"samples": hist})
+
     async def api_command(self, request):
         data = await request.json()
         did = data.get("device_id")
@@ -241,6 +253,7 @@ class AdminWeb:
             web.get("/", self.get_index),
             web.get("/health", self.get_health),
             web.get("/api/devices", self.api_devices),
+            web.get("/api/history", self.api_history),
             web.post("/api/command", self.api_command),
             web.post("/api/dp_write", self.api_dp_write),
             web.post("/api/dp_read", self.api_dp_read),
