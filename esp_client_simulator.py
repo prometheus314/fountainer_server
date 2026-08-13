@@ -139,7 +139,9 @@ class SimulatedDevice:
     def _download_and_verify(self, body: dict) -> dict:
         """Downloads the image (blocking) and verifies size/crc32/sha256."""
         url = body["url"]
-        data = urllib.request.urlopen(url, timeout=15).read()
+        # Same TLS context as the WebSocket: trusts the testbed CA and
+        # presents the client certificate (the firmware endpoint enforces mTLS).
+        data = urllib.request.urlopen(url, timeout=15, context=self.ssl_context).read()
         size = len(data)
         crc = zlib.crc32(data) & 0xFFFFFFFF
         sha = hashlib.sha256(data).hexdigest()

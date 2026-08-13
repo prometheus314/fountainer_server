@@ -15,7 +15,7 @@ services:
       # Die Firmware ist fuer wss:// mit Client-Zertifikat provisioniert —
       # OHNE diesen Mount + die TLS_*-Variablen unten lehnt der Server jeden
       # Verbindungsversuch des ESP32 mit HTTP 400 ab (Vorfall 24.07.2026).
-      - ../CA:/ca:ro
+      - ../DO_NOT_COMMIT/CA:/ca:ro
     environment:
       - FOUNTAIN_WS_HOST=0.0.0.0
       - FOUNTAIN_WS_PORT=8443

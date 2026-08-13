@@ -7,3 +7,15 @@ data/
 *.db
 .env
 .pytest_cache/
+
+# Laufzeitdaten — gehoeren nicht ins Image (Sessions enthalten Tokens;
+# devices.json und FIRMWARE_UPDATES werden per Volume gemountet).
+.admin_sessions.json
+DEVICE_LOGS/
+FIRMWARE_UPDATES/*.bin
+
+# Host-Skripte / Tests — im Container nicht benoetigt.
+start.sh
+stop.sh
+tests/
+esp_client_simulator.py

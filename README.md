@@ -6,12 +6,14 @@ Der Server terminiert den WebSocket-Handshake, handelt die HMAC-Authentisierung
 (scope=`control`) aus, verifiziert/signiert Nachrichten und implementiert die im
 Protokoll beschriebenen RPCs sowie **OTA-Firmware-Updates**.
 
-> Quelle der Spezifikation: `../llm_base/protocol_fountain_wlan_v1/WEBSOCKET-PROTOCOL-v2_2-Auth-Addendum.md`
-> und der MAC-/Auth-Vertrag `../llm_base/fountain_proto_schema/AUTH-CONTRACT.md`.
+> Die Gegenstelle (ESP32-S3-Firmware) liegt im Schwester-Repo `../fountainer_firmware`;
+> der goldene Auth-Testvektor in `tests/test_auth_golden.py` sichert die
+> byteweise Interoperabilität beider Seiten.
 
 ## Architektur
 
 ```
+start.sh / stop.sh          Stack per Docker starten/neustarten bzw. sauber beenden
 run_server.py                Einstiegspunkt (liest ENV, startet alles)
 server/
   app.py        FountainAppServer  – verdrahtet Protokoll + OTA + Telemetrie + Steuer-API
@@ -24,6 +26,7 @@ devices.json                Geräte-Registry: device_id -> Bearer-Token + Auth-K
 FIRMWARE_UPDATES/           OTA-Images (*.bin)  ← NEU
 esp_client_simulator.py     echter v2.2-Geräte-Simulator (für Tests/manuell)
 tests/                      pytest: goldener Vektor, Integration, OTA end-to-end
+../DO_NOT_COMMIT/CA/        Testbed-PKI (Root-CA, Server-/Geräte-Zertifikate) — nicht im Repo
 ```
 
 Der einzige Eingriff in das Framework ist ein additiver Hook `on_ota_check`
@@ -53,7 +56,21 @@ Authentisierung folgt bytegenau `AUTH-CONTRACT.md`; der **goldene Testvektor** w
 in `tests/test_auth_golden.py` reproduziert und garantiert Interoperabilität mit der
 ESP32-Seite (`esp_firmware`).
 
-## Schnellstart
+## Schnellstart (Produktiv-/Testbed-Betrieb, Docker + mTLS)
+
+```bash
+bash start.sh   # baut das Image, startet den Container, prüft alle Endpunkte
+                # und wartet, bis sich der Fountainer verbunden hat.
+bash stop.sh    # beendet Container + Netz sauber (danach kein Autostart mehr)
+```
+
+`start.sh` ist idempotent: läuft der Stack schon, wird er neu gestartet.
+Voraussetzungen (werden vom Script geprüft): Testbed-PKI unter
+`../DO_NOT_COMMIT/CA`, `.env` mit `TLS_KEY_PASSWORD`, und der Host braucht die
+IP **192.168.1.12** — auf genau diese Adresse ist der ESP32 provisioniert
+(`SERVER_HOST` in der Firmware, SAN im Server-Zertifikat).
+
+## Entwicklung ohne Docker (Klartext-WS, nur lokal)
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -66,7 +83,14 @@ python run_server.py
 In einem zweiten Terminal den Geräte-Simulator starten:
 
 ```bash
+# Klartext (lokaler Dev-Server):
 python esp_client_simulator.py --uri ws://127.0.0.1:8443/ws
+
+# Gegen den Docker-Stack (wss:// + mTLS wie das echte Gerät):
+CA=../DO_NOT_COMMIT/CA
+python esp_client_simulator.py --uri wss://127.0.0.1:8443/ws \
+  --ca $CA/root/certs/ca.crt.pem \
+  --cert $CA/esp32/esp32.crt.pem --key $CA/esp32/esp32.key.plain.pem
 ```
 
 ### Admin-Weboberflaeche (Buttons für die RPCs)
@@ -99,13 +123,16 @@ cp meine_firmware.bin FIRMWARE_UPDATES/fountain-2.1.0.bin
 python esp_client_simulator.py --uri ws://127.0.0.1:8443/ws --fw 1.0.0 --save-dir /tmp/dl
 ```
 
-### Per Docker
+### Per Docker (manuell, statt start.sh)
 
 ```bash
-cp .env.example .env        # FOUNTAIN_PUBLIC_HOST auf die erreichbare Server-IP setzen!
-docker compose up --build
-# WS: :8443, Web-UI: :8010, Firmware-HTTP: :8080, Images aus ./FIRMWARE_UPDATES
+cp .env.example .env        # TLS_KEY_PASSWORD pruefen; PUBLIC_HOST ggf. anpassen
+docker compose up --build -d
+# WSS: :8443, Web-UI: :8010, Firmware-HTTPS: :8080, Images aus ./FIRMWARE_UPDATES
 ```
+
+Die TLS-/mTLS-Konfiguration (PKI-Mount `../DO_NOT_COMMIT/CA` → `/ca` und die
+`TLS_*`-Variablen) steckt bereits in `docker-compose.yml`.
 
 ## Tests
 
@@ -135,18 +162,34 @@ sowie „kein Update bei gleicher Version".
 tragen die HMAC-Nachrichtenauthentisierung. Beide pro Gerät vergeben; Rotation über
 zusätzliche `kid`s.
 
-## TLS (Produktion)
+## TLS / mTLS
 
-`TLS_CERT`/`TLS_KEY` setzen → der WebSocket-Server spricht `wss://`. Den
-Firmware-HTTP-Endpunkt in Produktion hinter einen TLS-Reverse-Proxy stellen; die
-Authentizität der OTA-Metadaten ist durch das **signierte `ota_available`**
-ohnehin gesichert (Addendum Abschnitt H).
+`TLS_CERT`/`TLS_KEY` setzen → WebSocket-Server und Firmware-Download sprechen
+`wss://` bzw. `https://`. Mit `TLS_CLIENT_CA` wird zusätzlich ein gültiges
+**Client-Zertifikat erzwungen (mTLS)** — der ESP32 authentisiert sich mit
+seinem Gerätezertifikat. Die Testbed-PKI (Dummy-Zertifikate, später tauschen)
+liegt unter `../DO_NOT_COMMIT/CA`; Passphrasen siehe dort `PASSWORDS.md`.
+Die Authentizität der OTA-Metadaten ist unabhängig davon durch das
+**signierte `ota_available`** gesichert.
+
+## Troubleshooting
+
+* **Gerät offline, Serverlog zeigt alle ~15 s `HTTP 400 Bad Request`** →
+  Container läuft ohne TLS (PKI-Mount/`TLS_*`-Variablen fehlen). Der ESP32
+  spricht immer `wss://` mit Client-Zertifikat; gegen einen Klartext-Port
+  scheitert schon der Handshake (Vorfall 24.07.2026). `bash start.sh` prüft
+  das vorab.
+* **Gerät offline, Serverlog zeigt gar keine Verbindungsversuche** → der Host
+  hat die IP `192.168.1.12` nicht (Gerät funkt eine Adresse an, hinter der
+  niemand antwortet). Prüfen mit `ip addr`, beheben mit
+  `sudo ip addr add 192.168.1.12/24 dev enp0s3` (Vorfall 12.08.2026).
+* Log live verfolgen: `docker logs -f fountain_server`
 
 ## Kompatibilität
 
 Dieses Repo enthält jetzt nur noch den v2.2-Server, der mit der aktuellen
 ESP32-Firmware kompatibel ist. Erwarteter Geräte-Endpunkt ist
-`ws://<server>:8443/ws` mit `hello`/`hello_ack`/`ota_check` und HMAC-Auth.
+`wss://192.168.1.12:8443/ws` (mTLS) mit `hello`/`hello_ack`/`ota_check` und HMAC-Auth.
 Die Admin-Weboberfläche läuft separat auf `http://<server>:8010/`.
 
 ## License
