@@ -36,6 +36,18 @@
   .devsel { margin-left:auto; display:flex; align-items:center; gap:.5rem;
             font-size:.8rem; color:var(--mut); }
 
+  /* ---- Geraete-Uebersicht (Mehrgeraete-Betrieb) ---- */
+  .devcards { display:flex; flex-wrap:wrap; gap:.75rem; margin-bottom:1rem; }
+  .devcard { background:var(--surface); border:1px solid var(--line2);
+             border-radius:10px; padding:.7rem .9rem; cursor:pointer;
+             min-width:210px; }
+  .devcard:hover { border-color:var(--ink2); }
+  .devcard.sel { border-color:var(--ink); box-shadow:0 0 0 1px var(--ink); }
+  .devcard .dl { font-weight:700; font-size:.95rem; display:flex;
+                 align-items:center; gap:.5rem; }
+  .devcard .did { color:var(--mut); font-size:.75rem; margin-top:.15rem; }
+  .devcard .dmeta { color:var(--ink2); font-size:.78rem; margin-top:.35rem; }
+
   main { max-width:1280px; margin:0 auto; padding:1.25rem; }
   .page { display:none; } .page.active { display:block; }
 
@@ -148,6 +160,7 @@
 <main>
   <!-- ============ DASHBOARD ============ -->
   <section class="page" id="page-dashboard">
+    <div class="devcards" id="devcards"></div>
     <div class="tiles" id="tiles"></div>
     <div class="card">
       <h2>Pressure &amp; relay — live</h2>
@@ -299,6 +312,10 @@ function showRes(el, r){
 let DEVICES = [], FIRMWARE = [], CUR = null;   // CUR = selected device_id
 const dev = () => DEVICES.find(d=>d.device_id===CUR) || null;
 
+/* Einheitliche Anzeige: ALLE Geraete zeigen ihre volle 16-stellige
+ * Hex-Seriennummer (kein FNT-xxxxxx-Kuerzel mehr). Fallback: device_id. */
+const devLabel = d => (d.serial || "").toUpperCase() || d.device_id;
+
 /* ================= tabs (menu) ================= */
 const PAGES = ["dashboard","control","datapoints","logs","firmware"];
 function showPage(name){
@@ -346,16 +363,31 @@ function renderTiles(){
 /* Monochrome, single y-axis (bar). The relay is a full-height background
    band (no second scale); its identity is carried by the legend and the
    crosshair tooltip, never by the fill alone. */
-const HIST = [];            // {t, p, r} samples, server-fed, capped client-side
-let histLast = 0;           // newest sample timestamp we already have
+const HIST = [];            // {i, t, p, r[, seq]} samples, server-fed, capped client-side
+let histLastI = 0;          // hoechste Insertion-ID, die wir schon haben —
+                            // Backfill (nachgetragene AELTERE Samples aus der
+                            // Geraete-Historie) hat eine NEUE i und kommt so
+                            // trotz aelterem t noch an.
 let rangeMin = 30;          // visible window in minutes
+const HIST_SEQS = new Set();  // Dedup nachgetragener Geraete-Samples
 async function pollHistory(){
   if (!CUR) return;
   try{
-    const r = await fetch(`/api/history?device_id=${encodeURIComponent(CUR)}&since=${histLast}`);
+    const r = await fetch(`/api/history?device_id=${encodeURIComponent(CUR)}&since_i=${histLastI}`);
     if (!r.ok) return;
     const j = await r.json();
-    for (const s of j.samples){ HIST.push(s); histLast = s.t; }
+    for (const s of j.samples){
+      if (s.i > histLastI) histLastI = s.i;
+      if (s.seq !== undefined){
+        if (HIST_SEQS.has(s.seq)) continue;
+        HIST_SEQS.add(s.seq);
+      }
+      // nach t einsortieren (Backfill landet in der Vergangenheit) —
+      // chartDraw und die 90-s-Luecken-Regel verlangen aufsteigendes t.
+      let pos = HIST.length;
+      while (pos > 0 && HIST[pos-1].t > s.t) pos--;
+      HIST.splice(pos, 0, s);
+    }
     if (HIST.length > 6000) HIST.splice(0, HIST.length-6000);
     chartDraw();
   }catch(e){/* transient */}
@@ -456,7 +488,7 @@ function chartDraw(){
   } else tip.style.display = "none";
 
   document.getElementById("chartmeta").textContent = pts.length
-    ? `${pts.length} samples in window · newest ${fmtAge((now-histLast)/1000)}`
+    ? `${pts.length} samples in window · newest ${fmtAge((now-HIST[HIST.length-1].t)/1000)}`
     : "waiting for samples… (the device reports pressure deltas while it changes, full snapshots on its report grid)";
 }
 cv.addEventListener("mousemove", e => {
@@ -575,13 +607,29 @@ function setControlsEnabled(on){
 function pickDevice(id){
   if (CUR===id) return;
   CUR = id;
-  HIST.length = 0; histLast = 0;      // chart restarts per device
+  localStorage.setItem("fountain.cur", id);   // Auswahl ueberlebt Reload
+  HIST.length = 0; histLastI = 0; HIST_SEQS.clear();  // chart restarts per device
   renderAll(); pollHistory();
 }
 document.getElementById("devpick").onchange = e => pickDevice(e.target.value);
 
+/* Geraete-Kartenleiste: alle Fountainer mit Status, Klick = auswaehlen. */
+function renderDevCards(){
+  const box = document.getElementById("devcards");
+  box.innerHTML = DEVICES.map(d => `
+    <div class="devcard${d.device_id===CUR?" sel":""}" data-id="${d.device_id}">
+      <div class="dl"><span class="dot ${d.online?"on":"off"}"></span>${devLabel(d)}</div>
+      <div class="did">${d.device_id}</div>
+      <div class="dmeta">${d.online?"online":"offline"} · fw ${d.fw_version||"–"}${
+        (d.dp && typeof d.dp.Fon_Current_Pressure==="number")
+          ? " · "+d.dp.Fon_Current_Pressure.toFixed(2)+" bar" : ""}</div>
+    </div>`).join("");
+  box.querySelectorAll(".devcard").forEach(c => c.onclick = () => pickDevice(c.dataset.id));
+}
+
 function renderAll(){
   const d = dev();
+  renderDevCards();
   renderTiles(); renderDpTable();
   document.getElementById("dashevents").innerHTML = feed((d?.events||[]).slice(-8), evFmt);
   document.getElementById("srvevents").innerHTML = feed(d?.events, evFmt);
@@ -604,9 +652,14 @@ async function refresh(){
     const j = await r.json();
     DEVICES = j.devices; FIRMWARE = j.firmware;
     const pick = document.getElementById("devpick");
-    const opts = DEVICES.map(d=>`<option value="${d.device_id}">${d.device_id}</option>`).join("");
+    const opts = DEVICES.map(d=>`<option value="${d.device_id}">`
+      + `${d.online?"●":"○"} ${devLabel(d)}</option>`).join("");
     if (pick.innerHTML !== opts){ pick.innerHTML = opts; }
-    if (!CUR && DEVICES.length) CUR = DEVICES[0].device_id;
+    if (CUR && !DEVICES.some(d=>d.device_id===CUR)) CUR = null;  // Geraet weg -> neu waehlen
+    if (!CUR && DEVICES.length){
+      const saved = localStorage.getItem("fountain.cur");
+      CUR = DEVICES.some(d=>d.device_id===saved) ? saved : DEVICES[0].device_id;
+    }
     pick.value = CUR;
     const online = DEVICES.filter(d=>d.online).length;
     document.getElementById("summary").textContent =

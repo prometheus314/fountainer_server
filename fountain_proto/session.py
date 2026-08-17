@@ -148,6 +148,15 @@ class DeviceSession:
     async def log_ack_prev(self, boot_id: int) -> dict:
         return await self.request("log_ack_prev", {"boot_id": boot_id})
 
+    # Druck-Historie (drucksensor_datenstruktur.md): 1-Hz-Samples mit
+    # seq > since_seq nachlesen. Nur ganze Zahlen im Body (cJSON/MAC-Falle,
+    # siehe request()-Docstring).
+    async def history_read(self, since_seq: int = 0, *,
+                           max_samples: int = 100) -> dict:
+        return await self.request("history_read", {
+            "since_seq": int(since_seq),
+            "max_samples": int(max_samples)}, timeout=10.0)
+
     # ---- Receive auth ------------------------------------------------------
     def _verify_c2s(self, msg: dict) -> None:
         ok, reason = auth.verify(

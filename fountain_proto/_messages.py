@@ -41,6 +41,11 @@ class MsgType(IntEnum):
     LOG_READ_PREV = 19
     LOG_ACK_PREV = 20
     LOG_ACK_RESULT = 21
+    # Druck-Historie (drucksensor_datenstruktur.md): 1-Hz-Sample-Ring des
+    # Geraets nachlesen (Grafik-Backfill). Ebenfalls von Hand ergaenzt; Werte
+    # muessen mit fountain_msgs.h (FP_MSG_HISTORY_*) uebereinstimmen.
+    HISTORY_READ = 22
+    HISTORY_BATCH = 23
 
 
 WIRE_VERSION = 2
@@ -73,6 +78,8 @@ META: dict[str, dict[str, Any]] = {
     "log_read_prev": {"direction": "s2c", "wire": 2, "auth": "control", "request": True, "response": "log_batch"},
     "log_ack_prev": {"direction": "s2c", "wire": 2, "auth": "control", "request": True, "response": "log_ack_result"},
     "log_ack_result": {"direction": "c2s", "wire": 2, "auth": "none", "request": False, "response": None},
+    "history_read": {"direction": "s2c", "wire": 2, "auth": "control", "request": True, "response": "history_batch"},
+    "history_batch": {"direction": "c2s", "wire": 2, "auth": "none", "request": False, "response": None},
 }
 
 

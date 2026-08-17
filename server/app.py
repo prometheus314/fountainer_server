@@ -60,12 +60,16 @@ class FountainAppServer:
                  web_port: int = 8010, admin_user: str = "admin",
                  admin_password: str = "admin",
                  device_log_dir: str | Path = "DEVICE_LOGS",
-                 log_poll_fast_s: float = 2.0, log_poll_slow_s: float = 60.0):
+                 log_poll_fast_s: float = 2.0, log_poll_slow_s: float = 60.0,
+                 history_poll_s: float = 30.0):
         self.registry = registry
         # Device-log pull (Logging_v1.md): poll cadence + persistent storage.
         self.device_log_dir = Path(device_log_dir)
         self.log_poll_fast_s = log_poll_fast_s   # boot phase (first 60 s)
         self.log_poll_slow_s = log_poll_slow_s   # matches the LOW-power grid
+        # Druck-Historie: Abrufintervall MUSS deutlich unter dem Ring-Horizont
+        # des Geraets bleiben (100 Samples @ 1 Hz = 100 s) — 30 s = 3x Marge.
+        self.history_poll_s = history_poll_s
         self.firmware = FirmwareStore(firmware_dir)
         self.srv = FountainServer(registry, ssl_context=ssl_context,
                                   host=ws_host, port=ws_port, auth_scope=auth_scope)
@@ -192,6 +196,7 @@ class FountainAppServer:
                 LOG.warning("config snapshot %s failed: %s", session.device_id, exc)
         asyncio.create_task(_fetch_config())
         asyncio.create_task(self._poll_logs(session))
+        asyncio.create_task(self._poll_history(session))
 
     async def _on_disconnect(self, session, _msg) -> None:
         self._state(session.device_id)["online"] = False
@@ -258,6 +263,80 @@ class FountainAppServer:
             await asyncio.sleep(self.log_poll_fast_s if fast
                                 else self.log_poll_slow_s)
 
+    # ---- Druck-Historie (drucksensor_datenstruktur.md) ----------------------
+    def _hist_add(self, device_id: str, t_ms: int, pressure_bar, relay,
+                  seq: int | None = None) -> None:
+        """Sample in die Chart-Historie einfuegen: aufsteigend nach t (Backfill
+        landet VOR bereits gelieferten Samples), mit monotoner Insertion-ID i —
+        der /api/history-Client pollt per since_i und bekommt so auch
+        nachgetragene aeltere Samples."""
+        st = self._state(device_id)
+        st["hist_i"] = st.get("hist_i", 0) + 1
+        sample = {"i": st["hist_i"], "t": int(t_ms), "p": pressure_bar,
+                  "r": relay}
+        if seq is not None:
+            sample["seq"] = seq
+        hist = st.setdefault("hist", [])
+        pos = len(hist)
+        while pos > 0 and hist[pos - 1]["t"] > sample["t"]:
+            pos -= 1
+        hist.insert(pos, sample)
+        del hist[:-HIST_MAX_SAMPLES]
+
+    async def _poll_history(self, session) -> None:
+        """1-Hz-Druck-Historie des Geraets nachlesen: sofort nach Connect (das
+        schliesst die Offline-Luecke), dann alle history_poll_s. Cursor liegt
+        im Device-State und ueberlebt Reconnects; boot_id-Wechsel setzt ihn
+        zurueck (RAM-Ring startet neu bei seq 1)."""
+        device_id = session.device_id
+        st = self._state(device_id)
+        await asyncio.sleep(4.0)             # Connect-Burst abklingen lassen
+        while st.get("online"):
+            try:
+                res = await session.history_read(int(st.get("hist_seq", 0)),
+                                                 max_samples=100)
+            except Exception as exc:  # noqa: BLE001 — closed/timeout ends polling
+                LOG.debug("history poll %s ended: %s", device_id, exc)
+                return
+            boot_id = int(res.get("boot_id") or 0)
+            next_seq = int(res.get("next_seq") or 1)
+            if boot_id != st.get("hist_boot") or next_seq <= int(st.get("hist_seq", 0)):
+                st["hist_boot"], st["hist_seq"] = boot_id, 0   # Reboot: Ring neu
+            first_avail = int(res.get("first_seq_available") or 1)
+            cursor = int(st.get("hist_seq", 0))
+            if cursor and first_avail > cursor + 1:
+                # Ring hat aeltere Samples verdraengt — Luecke ist endgueltig
+                # (nur die letzten ~100 s sind nachtragbar). Nie Werte erfinden.
+                self.event(device_id,
+                           f"pressure history: gap seq {cursor + 1}.."
+                           f"{first_avail - 1} (ring overwrote)", "warn")
+            # Wanduhr-Anker: now_ms ist die Geraete-Uptime beim Batch-Bau;
+            # sample_t_wall = jetzt - (now_ms - sample_ts).
+            dev_now = int(res.get("now_ms") or 0)
+            wall_now = int(time.time() * 1000)
+            samples = res.get("samples") or []
+            shadow = st.get("dp", {})
+            relay = 1 if shadow.get("Fon_Relay_Output") else 0
+            for row in samples:
+                try:
+                    seq, ts_ms, mbar, status = (int(row[0]), int(row[1]),
+                                                int(row[2]), int(row[3]))
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if seq <= cursor:
+                    continue                  # Dedup gegen fruehere Polls
+                cursor = seq
+                t_wall = wall_now - max(0, dev_now - ts_ms)
+                # Alle Samples plotten — auch Sensorfehler (Ersatzwert/0 bar),
+                # damit jedes Geraet dieselbe durchgehende 1-Hz-Kurve zeigt wie
+                # das Produktivgeraet; der Fehlerstatus bleibt im Sample-Status
+                # bzw. Geraetelog sichtbar. Relay ist im Sample nicht
+                # enthalten -> letzter bekannter Zustand.
+                self._hist_add(device_id, t_wall, round(mbar / 1000.0, 3),
+                               relay, seq=seq)
+            st["hist_seq"] = cursor
+            await asyncio.sleep(self.history_poll_s)
+
     async def _on_ota_check(self, session, msg) -> None:
         """Answer the session proof: ota_available (signed) or ota_none."""
         device_id = session.device_id
@@ -292,13 +371,9 @@ class FountainAppServer:
         # when only a delta arrived. Ring-capped; served via /api/history.
         if "Fon_Current_Pressure" in dp or "Fon_Relay_Output" in dp:
             shadow = self._state(session.device_id).get("dp", {})
-            hist = self._state(session.device_id).setdefault("hist", [])
-            hist.append({
-                "t": int(time.time() * 1000),
-                "p": shadow.get("Fon_Current_Pressure"),
-                "r": 1 if shadow.get("Fon_Relay_Output") else 0,
-            })
-            del hist[:-HIST_MAX_SAMPLES]
+            self._hist_add(session.device_id, int(time.time() * 1000),
+                           shadow.get("Fon_Current_Pressure"),
+                           1 if shadow.get("Fon_Relay_Output") else 0)
 
     async def _on_heartbeat(self, session, msg) -> None:
         s = self._state(session.device_id)

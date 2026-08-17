@@ -6,8 +6,8 @@
       "1": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
     }
   },
-  "fnt-000001": {
-    "serial": "00464E5400000001",
+  "esp32-441bf6cef784": {
+    "serial": "00464E5400000002",
     "bearer_token": "REDACTED-DEVICE-TOKEN",
     "auth_keys": {
       "1": "REDACTED-HMAC-KEY"

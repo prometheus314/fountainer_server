@@ -23,9 +23,12 @@ server/
   http_firmware.py  FirmwareHTTPServer – liefert die *.bin per HTTP (OTA-Download)
 fountain_proto/             eingebundenes Framework (Envelope, Auth, Session, Server, Katalog)
 devices.json                Geräte-Registry: device_id -> Bearer-Token + Auth-Keys (kid)
-FIRMWARE_UPDATES/           OTA-Images (*.bin)  ← NEU
+FIRMWARE_UPDATES/           OTA-Images (*.bin)
+DEVICE_LOGS/                per Log-Poller gezogene Gerätelogs (JSONL, pro boot_id)
 esp_client_simulator.py     echter v2.2-Geräte-Simulator (für Tests/manuell)
-tests/                      pytest: goldener Vektor, Integration, OTA end-to-end
+local_maintenance_client.py Wartungszugang zum lokalen WSS-Server der Firmware
+                            (Port 4443, mTLS): --read/--full/--write/--command/--history
+tests/                      pytest: goldener Vektor, Integration, OTA, Log-Pull, Historie
 ../DO_NOT_COMMIT/CA/        Testbed-PKI (Root-CA, Server-/Geräte-Zertifikate) — nicht im Repo
 ```
 
@@ -51,10 +54,38 @@ Der einzige Eingriff in das Framework ist ein additiver Hook `on_ota_check`
 | c2s | `device_alert` | – | unaufgeforderter Alert |
 | c2s | `ota_status` | – | OTA-Fortschritt/Ergebnis |
 | s2c | `ota_cancel` | **signiert** | (vom Server sendbar) |
+| s2c | `log_read` / `log_read_prev` / `log_ack_prev` | **signiert** | strukturiertes Gerätelog ziehen (aktueller/vorheriger Boot) |
+| c2s | `log_batch` / `log_ack_result` | – | Log-Records + Bookkeeping (boot_id, Seq-Fenster, Drops) |
+| s2c | `history_read` | **signiert** | 1-Hz-Druck-Historie des Geräts ziehen (`since_seq`-Cursor) |
+| c2s | `history_batch` | – | Samples `[seq, ts_ms, mbar, status]` + Ring-Metadaten |
 
 Authentisierung folgt bytegenau `AUTH-CONTRACT.md`; der **goldene Testvektor** wird
 in `tests/test_auth_golden.py` reproduziert und garantiert Interoperabilität mit der
 ESP32-Seite (`esp_firmware`).
+
+## Server-Pull: Gerätelog & Druck-Historie
+
+Pro verbundenem Gerät starten zwei Poller-Tasks:
+
+* **Log-Poller** (`_poll_logs`): zieht das strukturierte Gerätelog inkrementell
+  per `log_read` (2 s-Takt in der ersten Minute, danach 60 s), speichert die
+  Records als JSONL unter `DEVICE_LOGS/<device_id>/<boot_id>.jsonl` und in den
+  UI-Schatten. Nach einem Crash/Watchdog-Reboot wird das Log des vorherigen
+  Boots per `log_read_prev`/`log_ack_prev` geborgen. Die Firmware speichert
+  **alle Loglevel** (auch DEBUG/TRACE); gefiltert wird beim Abruf (`min_level`).
+* **Historie-Poller** (`_poll_history`): zieht die 1-Hz-Druck-Historie sofort
+  nach Connect und dann alle 30 s (Geräte-Ring: 100 Samples ≈ 100 s Horizont).
+  Der `since_seq`-Cursor liegt im Device-State und überlebt Reconnects; ein
+  boot_id-Wechsel setzt ihn zurück. Samples werden per seq dedupliziert, von
+  mbar in bar umgerechnet, über einen Wanduhr-Anker (`t = jetzt − (now_ms −
+  ts_ms)`) auf Serverzeit gemappt und **nach t einsortiert in die
+  Chart-Historie nachgetragen** — die Grafik füllt Verbindungslücken bis
+  ~100 s lückenlos auf. Es werden alle Samples geplottet (auch mit
+  Sensorfehler-Status), damit jedes Gerät dieselbe durchgehende Kurve zeigt;
+  der Status bleibt am Sample erhalten. Das Web-UI pollt `/api/history`
+  mit dem Insertion-ID-Filter `?since_i=`, sodass auch nachgetragene ältere
+  Samples ankommen. Alte Firmware ohne `history_read` ignoriert die Anfrage —
+  der Poller endet dann per Timeout (abwärtskompatibel).
 
 ## Schnellstart (Produktiv-/Testbed-Betrieb, Docker + mTLS)
 
@@ -144,7 +175,9 @@ python -m pytest tests/ -q
 Deckt ab: goldener Auth-Vektor + Sign/Verify/Tamper + Anti-Replay; vollständiger
 Handshake mit signiertem `command`/`dp_write` und `dp_read`/`dp_report`; abgewiesener
 Bearer-Token; **OTA end-to-end** (Angebot → HTTP-Download → Hash-Prüfung → `applied`)
-sowie „kein Update bei gleicher Version".
+sowie „kein Update bei gleicher Version"; **Log-Pull end-to-end** (Poller,
+JSONL, Dedup, Previous-Boot-Bergung) und **Druck-Historie end-to-end**
+(Backfill, seq-Dedup, Wanduhr-Anker, `?since_i=`-Filter).
 
 ## Geräte-Registry (`devices.json`)
 
@@ -161,6 +194,11 @@ sowie „kein Update bei gleicher Version".
 `bearer_token` schützt den WebSocket-Upgrade; die 32-Byte-`auth_keys` (pro `kid`)
 tragen die HMAC-Nachrichtenauthentisierung. Beide pro Gerät vergeben; Rotation über
 zusätzliche `kid`s.
+
+Neue Seriengeräte werden aus dem Firmware-Repo per
+`tools/register_server_devices.py --serial FNT-xxxxxx` ergänzt (strikt
+additiv; `device_id`-Schema **`esp32-<wifi-sta-mac>`**). Die Registry wird
+nur beim Serverstart gelesen — danach `bash start.sh`.
 
 ## TLS / mTLS
 

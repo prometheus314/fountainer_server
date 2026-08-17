@@ -45,6 +45,12 @@
   "persist": "VOLATILE",
   "unit": "B"
  },
+ "System_Largest_Free_Block": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE",
+  "unit": "B"
+ },
  "System_Flash_Free": {
   "type": "U32",
   "access": "RO",
@@ -62,6 +68,12 @@
   "access": "RO",
   "persist": "VOLATILE",
   "unit": "s"
+ },
+ "System_Min_Stack_Free": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE",
+  "unit": "B"
  },
  "System_Reconnect_Count": {
   "type": "U32",
@@ -562,6 +574,21 @@
  "Log_Command": {
   "type": "U8",
   "access": "RW",
+  "persist": "VOLATILE"
+ },
+ "Pressure_Hist_Next_Seq": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Pressure_Hist_Overwritten": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Pressure_Hist_Highwater": {
+  "type": "U32",
+  "access": "RO",
   "persist": "VOLATILE"
  },
  "System_WD_Last_Channel": {

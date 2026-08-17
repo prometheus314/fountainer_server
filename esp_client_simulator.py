@@ -252,6 +252,31 @@ class SimulatedDevice:
             "next_seq": self._log_records[-1]["s"] + 1,
             "dropped_count": 0, "overflow": False, "records": recs})
 
+    def _hist_seed(self) -> None:
+        """1-Hz-Druck-Historie wie die Firmware (drucksensor_datenstruktur.md):
+        Samples als [seq, ts_ms, mbar, status]; Ring-Metadaten im Batch."""
+        if getattr(self, "_hist_samples", None) is None:
+            self._hist_samples = [
+                [seq, 1000 * seq, 2400 + seq, 0x0001] for seq in range(1, 6)
+            ]
+
+    async def _handle_history_read(self, ws, msg: dict) -> None:
+        if not self._verify_s2c(msg):          # history_read is signed (control)
+            return
+        self._hist_seed()
+        since = int(msg.get("since_seq") or 0)
+        limit = int(msg.get("max_samples") or 100)
+        samples = [s for s in self._hist_samples if s[0] > since][:limit]
+        await self._send(ws, {
+            "v": 2, "type": "history_batch", "ts": _now_ms(),
+            "serial": self.serial, "in_reply_to": msg.get("msg_id"),
+            "boot_id": 0xC0FFEE, "now_ms": self._hist_samples[-1][1],
+            "sample_interval_ms": 1000,
+            "next_seq": self._hist_samples[-1][0] + 1,
+            "first_seq_available": self._hist_samples[0][0],
+            "overwritten": 0, "high_watermark": len(self._hist_samples),
+            "samples": samples})
+
     async def _handle_log_read_prev(self, ws, msg: dict) -> None:
         # Mirrors the firmware's flash tier: a previous-boot slot is served
         # until it gets acknowledged.
@@ -312,6 +337,7 @@ class SimulatedDevice:
             "dp_read": self._handle_dp_read,
             "log_read": self._handle_log_read,
             "log_read_prev": self._handle_log_read_prev,
+            "history_read": self._handle_history_read,
             "log_ack_prev": self._handle_log_ack_prev,
             "ota_cancel": lambda w, m: self._noop("ota_cancel empfangen"),
         }
