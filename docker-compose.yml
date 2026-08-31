@@ -9,6 +9,9 @@ services:
     volumes:
       # Firmware-Images persistent / von außen befüllbar halten.
       - ./FIRMWARE_UPDATES:/app/FIRMWARE_UPDATES:rw
+      # Geraete-Logs persistent (ueberleben Container-Rebuilds — vor dem
+      # 23.08. lagen sie NUR im Container und gingen bei jedem Build verloren).
+      - ./DEVICE_LOGS:/app/DEVICE_LOGS:rw
       # Geräte-Registry (device_id -> Bearer-Token + Auth-Keys).
       - ./devices.json:/app/devices.json:ro
       # Testbed-PKI (read-only): Server-Zertifikat/-Key + Root-CA fuer mTLS.

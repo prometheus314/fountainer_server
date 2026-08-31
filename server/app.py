@@ -193,7 +193,9 @@ class FountainAppServer:
                     LOG.info("config snapshot %s: %d datapoints",
                              session.device_id, len(dp))
             except Exception as exc:  # noqa: BLE001 — device may drop mid-read
-                LOG.warning("config snapshot %s failed: %s", session.device_id, exc)
+                # %r statt %s: eine leere TimeoutError ergab "failed: " ohne
+                # jede Diagnose — jetzt ist mindestens der Exception-Typ da.
+                LOG.warning("config snapshot %s failed: %r", session.device_id, exc)
         asyncio.create_task(_fetch_config())
         asyncio.create_task(self._poll_logs(session))
         asyncio.create_task(self._poll_history(session))
@@ -227,8 +229,16 @@ class FountainAppServer:
         st = self._state(device_id)
         last_seq, boot_id = 0, None
         started = time.monotonic()
+        fast_until = 0.0                     # adaptiv: nach Overflow schneller
         await asyncio.sleep(3.0)             # let the connect burst settle
         while st.get("online"):
+            # Aktiven OTA-Download NICHT stoeren: die zweite TLS-Session des
+            # Geraets braucht Heap/CPU (Vorfall 31.08.: Pumpen-OTA scheiterte
+            # bei 0%, waehrend der Poller unter Overflow-Dauerlast im
+            # Schnellmodus zog) -> pausieren, bis der Download vorbei ist.
+            if (st.get("ota_status") or {}).get("state") == "downloading":
+                await asyncio.sleep(2.0)
+                continue
             try:
                 res = await session.log_read(last_seq, max_records=64)
             except Exception as exc:  # noqa: BLE001 — closed/timeout ends polling
@@ -251,15 +261,23 @@ class FountainAppServer:
                     pass
                 continue                      # re-read from seq 0 for this boot
             if res.get("overflow"):
+                # Zusaetzlich ins Server-Log (der UI-Event-Feed allein fiel
+                # bei der Luecken-Analyse 23.08. nicht auf) und ADAPTIV fuer
+                # 2 min in den Schnellmodus: das Geraet produziert gerade
+                # schneller, als das 60-s-Raster abholen kann.
+                LOG.warning("log poll %s: ring overflow, gap before seq %s",
+                            device_id, res.get("first_seq_available"))
                 self.event(device_id,
                            f"log: ring overflow, gap before seq "
                            f"{res.get('first_seq_available')}", "warn")
+                fast_until = time.monotonic() + 120.0
             self._log_store(device_id, boot_id or 0, records)
             if records:
                 last_seq = max(int(r.get("s", 0)) for r in records)
             if len(records) >= 64:
                 continue                      # backlog: drain without delay
-            fast = (time.monotonic() - started) < 60.0
+            fast = ((time.monotonic() - started) < 60.0 or
+                    time.monotonic() < fast_until)
             await asyncio.sleep(self.log_poll_fast_s if fast
                                 else self.log_poll_slow_s)
 
@@ -292,6 +310,13 @@ class FountainAppServer:
         st = self._state(device_id)
         await asyncio.sleep(4.0)             # Connect-Burst abklingen lassen
         while st.get("online"):
+            # Aktiven OTA-Download NICHT stoeren: die zweite TLS-Session des
+            # Geraets braucht Heap/CPU (Vorfall 31.08.: Pumpen-OTA scheiterte
+            # bei 0%, waehrend der Poller unter Overflow-Dauerlast im
+            # Schnellmodus zog) -> pausieren, bis der Download vorbei ist.
+            if (st.get("ota_status") or {}).get("state") == "downloading":
+                await asyncio.sleep(2.0)
+                continue
             try:
                 res = await session.history_read(int(st.get("hist_seq", 0)),
                                                  max_samples=100)

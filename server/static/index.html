@@ -96,6 +96,14 @@
   button { padding:.45rem .75rem; border-radius:8px; font-size:.82rem; cursor:pointer;
            background:var(--surface); color:var(--ink); border:1px solid var(--ink2); }
   button:hover { background:var(--ink); color:#fff; border-color:var(--ink); }
+  /* "Wie ein Button": sicht- und fuehlbarer Druckpunkt + Statusblitz. */
+  button:active:not(:disabled) { transform:translateY(1px) scale(.98);
+    box-shadow:inset 0 2px 4px rgba(0,0,0,.25); }
+  button.busy { opacity:.6; cursor:progress; }
+  button.flash-ok  { background:#1a7f37 !important; border-color:#1a7f37 !important;
+    color:#fff !important; transition:background .15s; }
+  button.flash-bad { background:#b42318 !important; border-color:#b42318 !important;
+    color:#fff !important; transition:background .15s; }
   button:disabled { opacity:.35; cursor:not-allowed; }
   button.pri { background:var(--ink); color:#fff; border-color:var(--ink); }
   button.pri:hover { background:#000; }
@@ -192,9 +200,16 @@
       <h2>Pump control</h2>
       <div class="row" id="cmdrow"></div>
       <fieldset><legend>Turn on for duration</legend>
-        <div class="row"><input class="num" id="dur" type="number" min="1" value="2">
-          <span class="meta">× 30 s</span>
-          <button id="durbtn">turn_on_duration</button></div></fieldset>
+        <div class="row">
+          <button class="dpre" data-steps="4">2 min</button>
+          <button class="dpre" data-steps="10">5 min</button>
+          <button class="dpre" data-steps="20">10 min</button>
+          <span class="meta">|</span>
+          <input class="num" id="dur" type="number" min="0.5" step="0.5" value="2">
+          <span class="meta">min</span>
+          <button id="durbtn">Turn on</button>
+        </div>
+        <div class="meta" id="durstate"></div></fieldset>
       <fieldset><legend>Datapoint write / read</legend>
         <div class="row">
           <select id="wsel"></select>
@@ -573,30 +588,82 @@ const CMD = [
   { cmd:"restart",                    label:"Restart pump cycle", cls:"" },
   { cmd:"reboot",                     label:"Reboot device", cls:"danger" },
 ];
+/* Button-Interaktions-Feedback: waehrend der Anfrage deaktiviert (+ "…"),
+ * danach blitzt Erfolg (gruen) bzw. Fehler (rot) direkt am Button auf.
+ * Das Ergebnis-Feld (showRes) bleibt zusaetzlich erhalten. */
+async function pressBtn(b, run){
+  if (b.disabled) return null;
+  const old = b.textContent;
+  b.disabled = true; b.classList.add("busy"); b.textContent = old + " …";
+  let r = null;
+  try { r = await run(); }
+  finally { b.disabled = false; b.classList.remove("busy"); b.textContent = old; }
+  const ok = r && r.status===200 && !(r.data && r.data.error);
+  b.classList.add(ok ? "flash-ok" : "flash-bad");
+  setTimeout(()=>b.classList.remove("flash-ok","flash-bad"), 1200);
+  return r;
+}
+/* turn_on_duration mit N Schritten (30 s je Schritt) am Button b ausloesen. */
+function sendDuration(b, res, steps){
+  if (!Number.isFinite(steps) || steps < 1) {
+    showRes(res, {status:400, data:{error:"duration must be >= 0.5 min"}});
+    b.classList.add("flash-bad");
+    setTimeout(()=>b.classList.remove("flash-bad"), 1200);
+    return;
+  }
+  pressBtn(b, ()=>api("/api/command",
+    {device_id:CUR, command:"turn_on_duration", duration_steps:steps}))
+    .then(r=>r&&showRes(res,r));
+}
 function buildControls(){
   const row = document.getElementById("cmdrow"); row.innerHTML = "";
   const res = document.getElementById("ctrlres");
   CMD.forEach(c=>{ const b=document.createElement("button");
     b.textContent=c.label; b.className=c.cls;
-    b.onclick=()=>api("/api/command",
-      {device_id:CUR, command:c.cmd, ...(c.target?{target_state:c.target}:{})})
-      .then(r=>showRes(res,r));
+    b.onclick=()=>pressBtn(b, ()=>api("/api/command",
+      {device_id:CUR, command:c.cmd, ...(c.target?{target_state:c.target}:{})}))
+      .then(r=>r&&showRes(res,r));
     row.appendChild(b); });
-  document.getElementById("durbtn").onclick = ()=>api("/api/command",
-    {device_id:CUR, command:"turn_on_duration",
-     duration_steps:Number(document.getElementById("dur").value)}).then(r=>showRes(res,r));
-  document.getElementById("wbtn").onclick = ()=>{
+  /* Presets 2/5/10 min (duration_steps = Minuten x 2). */
+  document.querySelectorAll("button.dpre").forEach(b=>
+    b.onclick = ()=>sendDuration(b, res, Number(b.dataset.steps)));
+  /* Freie Eingabe in MINUTEN (halbe Minuten erlaubt -> x2 = 30-s-Schritte). */
+  const durbtn = document.getElementById("durbtn");
+  durbtn.onclick = ()=>sendDuration(durbtn, res,
+    Math.round(Number(document.getElementById("dur").value) * 2));
+  const wbtn = document.getElementById("wbtn");
+  wbtn.onclick = ()=>{
     const name = document.getElementById("wsel").value;
     const raw = document.getElementById("wval").value;
     let v; if (raw==="true"||raw==="false") v = raw==="true";
     else { const n=Number(raw); v = Number.isFinite(n)&&raw!==""?n:raw; }
-    api("/api/dp_write",{device_id:CUR,dp:{[name]:v}}).then(r=>showRes(res,r)); };
-  document.getElementById("readbtn").onclick = ()=>api("/api/dp_read",
-    {device_id:CUR,names:[]}).then(r=>showRes(res,r));
-  document.getElementById("otabtn").onclick = ()=>api("/api/ota_cancel",
-    {device_id:CUR}).then(r=>showRes(document.getElementById("fwres"),r));
-  document.getElementById("rebootbtn").onclick = ()=>api("/api/command",
-    {device_id:CUR,command:"reboot"}).then(r=>showRes(document.getElementById("fwres"),r));
+    pressBtn(wbtn, ()=>api("/api/dp_write",{device_id:CUR,dp:{[name]:v}}))
+      .then(r=>r&&showRes(res,r)); };
+  const readbtn = document.getElementById("readbtn");
+  readbtn.onclick = ()=>pressBtn(readbtn, ()=>api("/api/dp_read",
+    {device_id:CUR,names:[]})).then(r=>r&&showRes(res,r));
+  const otabtn = document.getElementById("otabtn");
+  otabtn.onclick = ()=>pressBtn(otabtn, ()=>api("/api/ota_cancel",
+    {device_id:CUR})).then(r=>r&&showRes(document.getElementById("fwres"),r));
+  const rebootbtn = document.getElementById("rebootbtn");
+  rebootbtn.onclick = ()=>pressBtn(rebootbtn, ()=>api("/api/command",
+    {device_id:CUR,command:"reboot"}))
+    .then(r=>r&&showRes(document.getElementById("fwres"),r));
+}
+/* Laufender Timed-On-Status unter den Duration-Buttons (aus dem 3-s-Poll). */
+function updateDurState(){
+  const el = document.getElementById("durstate"); if (!el) return;
+  const d = dev(); const dp = d?.dp || {};
+  const on = dp.Fon_Relay_Output;
+  const rem = dp.Fon_Remaining_Time;
+  if (on && Number.isFinite(rem) && rem > 0) {
+    const mm = Math.floor(rem/60), ss = String(rem%60).padStart(2,"0");
+    el.textContent = `Pump ON — remaining ${mm}:${ss}`;
+  } else if (on) {
+    el.textContent = "Pump ON (no time limit)";
+  } else {
+    el.textContent = "";
+  }
 }
 function setControlsEnabled(on){
   document.querySelectorAll("#page-control button, #page-firmware button")
@@ -630,7 +697,7 @@ function renderDevCards(){
 function renderAll(){
   const d = dev();
   renderDevCards();
-  renderTiles(); renderDpTable();
+  renderTiles(); renderDpTable(); updateDurState();
   document.getElementById("dashevents").innerHTML = feed((d?.events||[]).slice(-8), evFmt);
   document.getElementById("srvevents").innerHTML = feed(d?.events, evFmt);
   document.getElementById("devlog").innerHTML = feed(d?.logs, logFmt);
