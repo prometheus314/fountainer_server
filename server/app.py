@@ -367,6 +367,16 @@ class FountainAppServer:
         device_id = session.device_id
         current = msg.get("current_version", "")
         self._state(device_id)["fw_version"] = current
+        dev = self.registry.get(device_id)
+        if dev is not None and dev.ota_hold:
+            # Geraetespezifische Sperre (devices.json "ota_hold": true): kein
+            # Angebot, egal was in FIRMWARE_UPDATES liegt. Der Bestand bleibt
+            # damit global, die Verteilung wird pro Geraet freigegeben.
+            LOG.info("ota_check %s: OTA gesperrt (ota_hold), currently on %s — kein Angebot",
+                     device_id, current)
+            self.event(device_id, f"ota_check: held (ota_hold), currently on {current}")
+            await session.send("ota_none", in_reply_to=msg.get("msg_id"))
+            return
         img = self.firmware.newer_than(current)
         if img is None:
             LOG.info("ota_check %s: currently on %s, no update", device_id, current)

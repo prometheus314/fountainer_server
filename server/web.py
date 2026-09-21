@@ -163,6 +163,7 @@ class AdminWeb:
                             for k, t in st.get("dp_ts", {}).items()},
                 "config": st.get("config", {}),
                 "ota_status": st.get("ota_status"),
+                "ota_hold": self.app.registry.get(did).ota_hold,
                 "alerts": st.get("alerts", [])[-5:],
                 "events": st.get("events", [])[-30:],
                 "logs": st.get("logs", [])[-50:],

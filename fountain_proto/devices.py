@@ -20,6 +20,10 @@ class Device:
     serial: str
     bearer_token: str
     auth_keys: dict[str, bytes] = field(default_factory=dict)  # kid -> key
+    # OTA-Sperre: true -> der Server beantwortet ota_check IMMER mit ota_none,
+    # unabhaengig vom Firmware-Bestand (gestaffelter Rollout / Geraete, deren
+    # Hardware vom Release-Image nicht abgedeckt ist). Default: nicht gesperrt.
+    ota_hold: bool = False
 
     def key_for(self, kid: str) -> bytes | None:
         return self.auth_keys.get(kid)
@@ -47,6 +51,7 @@ class DeviceRegistry:
                 serial=d.get("serial", ""),
                 bearer_token=d["bearer_token"],
                 auth_keys={k: bytes.fromhex(v) for k, v in d.get("auth_keys", {}).items()},
+                ota_hold=bool(d.get("ota_hold", False)),
             )
         return cls(devices)
 
