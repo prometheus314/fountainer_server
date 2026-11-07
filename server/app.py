@@ -145,6 +145,10 @@ class FountainAppServer:
     def _dp_merge(self, device_id: str, dp: dict) -> None:
         """Merge received datapoints into the shadow + stamp per-key receive
         times (the UI shows 'updated X s ago' per datapoint)."""
+        if not isinstance(dp, dict):      # S-07b: dp als Liste/Zahl -> ignorieren
+            LOG.warning("dp_merge %s: dp ist %s, erwartet Objekt — verworfen",
+                        device_id, type(dp).__name__)
+            return
         st = self._state(device_id)
         st.setdefault("dp", {}).update(dp)
         ts = st.setdefault("dp_ts", {})
@@ -165,6 +169,18 @@ class FountainAppServer:
         st["dp_ts"] = {}
         st["config"] = {}
         self.event(session.device_id, f"connected & authenticated (kid={session.kid})", "ok")
+        # S-01b: ein "downloading" aus der ALTEN Verbindung ist mit dem
+        # Reconnect Geschichte — sonst pausieren Log-/Historien-Poller fuer
+        # immer. Laeuft der Download wirklich noch bzw. startet er neu, meldet
+        # das Geraet in dieser Session erneut ota_status=downloading.
+        ota = st.get("ota_status")
+        if isinstance(ota, dict) and ota.get("state") == "downloading":
+            LOG.warning("device %s: ota_status 'downloading' der vorigen Verbindung verworfen",
+                        session.device_id)
+            self.event(session.device_id,
+                       f"OTA {ota.get('target_version')}: download status of previous "
+                       f"connection discarded", "warn")
+            st.pop("ota_status", None)
 
         # Config snapshot: the firmware's FULL dp_read (names=[]) only carries
         # volatile measurements, so the NVS config points must be requested BY
@@ -204,6 +220,13 @@ class FountainAppServer:
         self._state(session.device_id)["online"] = False
         self.event(session.device_id, "connection closed (offline)", "warn")
 
+    def _session_current(self, session) -> bool:
+        """Poller-Lebensbedingung: Geraet online UND diese Session ist noch die
+        aktuelle (nach einem Reconnect laufen die alten Poller sonst gegen
+        die neue Verbindung weiter)."""
+        return bool(self._state(session.device_id).get("online")) and \
+            self.srv.sessions.get(session.device_id) is session
+
     # ---- Device-log pull (Logging_v1.md, work package 3) --------------------
     def _log_store(self, device_id: str, boot_id: int, records: list[dict]) -> None:
         """Append records persistently (JSONL per device+boot) and mirror the
@@ -212,14 +235,54 @@ class FountainAppServer:
             return
         d = self.device_log_dir / device_id
         d.mkdir(parents=True, exist_ok=True)
+        path = d / f"{boot_id}.jsonl"
+        # S-02b: Dedup je (boot_id, seq) — auch ueber einen Server-Neustart
+        # hinweg (Cursor nur im RAM): die hoechste bereits gespeicherte seq
+        # wird einmal pro Boot aus der Datei gelesen, danach mitgefuehrt.
+        stored = self._state(device_id).setdefault("log_stored_max", {})
+        if boot_id not in stored:
+            stored[boot_id] = self._jsonl_max_seq(path)
+        fresh = []
+        for r in records:
+            try:
+                seq = int(r.get("s", 0))
+            except (TypeError, ValueError):
+                seq = 0
+            if seq and seq <= stored[boot_id]:
+                continue
+            fresh.append(r)
+            if seq > stored[boot_id]:
+                stored[boot_id] = seq
+        if len(fresh) < len(records):
+            LOG.info("log store %s/%s: %d bereits gespeicherte Records uebersprungen",
+                     device_id, boot_id, len(records) - len(fresh))
+        if not fresh:
+            return
         now = time.time()
-        with (d / f"{boot_id}.jsonl").open("a", encoding="utf-8") as fh:
-            for r in records:
+        with path.open("a", encoding="utf-8") as fh:
+            for r in fresh:
                 fh.write(json.dumps({"rx": round(now, 3), **r},
                                     separators=(",", ":")) + "\n")
         buf = self._state(device_id).setdefault("logs", [])
-        buf.extend({"boot_id": boot_id, **r} for r in records)
+        buf.extend({"boot_id": boot_id, **r} for r in fresh)
         del buf[:-200]
+
+    @staticmethod
+    def _jsonl_max_seq(path: Path) -> int:
+        """Hoechste Record-seq ("s") einer vorhandenen JSONL-Datei, 0 wenn leer."""
+        if not path.exists():
+            return 0
+        top = 0
+        try:
+            with path.open("r", encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        top = max(top, int(json.loads(line).get("s", 0)))
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+        except OSError:
+            return 0
+        return top
 
     async def _poll_logs(self, session) -> None:
         """Pull the device's RAM log ring for the session's lifetime: fast
@@ -227,11 +290,13 @@ class FountainAppServer:
         while a backlog is being drained. Ends with the connection."""
         device_id = session.device_id
         st = self._state(device_id)
-        last_seq, boot_id = 0, None
+        # S-02b: Cursor lebt im Device-State und ueberlebt Reconnects; ein
+        # boot_id-Wechsel setzt ihn zurueck (RAM-Ring startet neu bei seq 1).
+        last_seq, boot_id = int(st.get("log_seq", 0)), st.get("log_boot")
         started = time.monotonic()
         fast_until = 0.0                     # adaptiv: nach Overflow schneller
         await asyncio.sleep(3.0)             # let the connect burst settle
-        while st.get("online"):
+        while self._session_current(session):
             # Aktiven OTA-Download NICHT stoeren: die zweite TLS-Session des
             # Geraets braucht Heap/CPU (Vorfall 31.08.: Pumpen-OTA scheiterte
             # bei 0%, waehrend der Poller unter Overflow-Dauerlast im
@@ -241,15 +306,28 @@ class FountainAppServer:
                 continue
             try:
                 res = await session.log_read(last_seq, max_records=64)
-            except Exception as exc:  # noqa: BLE001 — closed/timeout ends polling
+            except (asyncio.TimeoutError, TimeoutError):
+                # S-03d: ein RPC-Timeout (Funkloch) beendet den Poller nicht,
+                # solange die Session lebt — naechster Versuch im Raster.
+                if not self._session_current(session):
+                    return
+                LOG.warning("log poll %s: timeout, retry in %.0fs", device_id,
+                            self.log_poll_slow_s)
+                await asyncio.sleep(self.log_poll_slow_s)
+                continue
+            except Exception as exc:  # noqa: BLE001 — closed/replaced ends polling
                 LOG.debug("log poll %s ended: %s", device_id, exc)
                 return
+            if not isinstance(res, dict):
+                await asyncio.sleep(self.log_poll_slow_s)
+                continue
             new_boot = int(res.get("boot_id") or 0)
             records = res.get("records") or []
             if new_boot and new_boot != boot_id:
                 if boot_id is not None:
                     self.event(device_id, f"log: new boot_id {new_boot}", "warn")
                 boot_id, last_seq = new_boot, 0
+                st["log_boot"], st["log_seq"] = boot_id, 0
                 # Previous-boot log (flash tier): fetch + ack once available.
                 try:
                     prev = await session.log_read_prev()
@@ -273,7 +351,8 @@ class FountainAppServer:
                 fast_until = time.monotonic() + 120.0
             self._log_store(device_id, boot_id or 0, records)
             if records:
-                last_seq = max(int(r.get("s", 0)) for r in records)
+                last_seq = max(last_seq, max(int(r.get("s", 0)) for r in records))
+                st["log_seq"] = last_seq
             if len(records) >= 64:
                 continue                      # backlog: drain without delay
             fast = ((time.monotonic() - started) < 60.0 or
@@ -309,7 +388,7 @@ class FountainAppServer:
         device_id = session.device_id
         st = self._state(device_id)
         await asyncio.sleep(4.0)             # Connect-Burst abklingen lassen
-        while st.get("online"):
+        while self._session_current(session):
             # Aktiven OTA-Download NICHT stoeren: die zweite TLS-Session des
             # Geraets braucht Heap/CPU (Vorfall 31.08.: Pumpen-OTA scheiterte
             # bei 0%, waehrend der Poller unter Overflow-Dauerlast im
@@ -320,9 +399,19 @@ class FountainAppServer:
             try:
                 res = await session.history_read(int(st.get("hist_seq", 0)),
                                                  max_samples=100)
-            except Exception as exc:  # noqa: BLE001 — closed/timeout ends polling
+            except (asyncio.TimeoutError, TimeoutError):
+                if not self._session_current(session):      # S-03d, s. _poll_logs
+                    return
+                LOG.warning("history poll %s: timeout, retry in %.0fs", device_id,
+                            self.history_poll_s)
+                await asyncio.sleep(self.history_poll_s)
+                continue
+            except Exception as exc:  # noqa: BLE001 — closed/replaced ends polling
                 LOG.debug("history poll %s ended: %s", device_id, exc)
                 return
+            if not isinstance(res, dict):
+                await asyncio.sleep(self.history_poll_s)
+                continue
             boot_id = int(res.get("boot_id") or 0)
             next_seq = int(res.get("next_seq") or 1)
             if boot_id != st.get("hist_boot") or next_seq <= int(st.get("hist_seq", 0)):
@@ -395,7 +484,11 @@ class FountainAppServer:
         await session.send("ota_available", body, in_reply_to=msg.get("msg_id"))
 
     async def _on_dp_report(self, session, msg) -> None:
-        dp = msg.get("dp", {}) or {}
+        dp = msg.get("dp") or {}
+        if not isinstance(dp, dict):
+            LOG.warning("dp_report %s: dp ist %s, erwartet Objekt — verworfen",
+                        session.device_id, type(dp).__name__)
+            return
         self._dp_merge(session.device_id, dp)
         st = dp.get("Fon_Current_State")
         LOG.info("dp_report %s: state=%s relay=%s p=%s",

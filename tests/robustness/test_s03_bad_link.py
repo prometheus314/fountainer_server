@@ -109,17 +109,18 @@ async def _s3_blackhole_s2c_then_recover():
         assert DID in tb.app.sessions and tb.state()["online"] is True, "watchdog kicked a device that kept sending"
         n_log = dev.counters.get("log_read", 0)
         n_hist = dev.counters.get("history_read", 0)
-        await asyncio.sleep(2.0)
+        # Der im Funkloch abgeschickte Wiederholungs-Poll steckt noch bis zu
+        # einem vollen RPC-Timeout (10 s) fest; danach muessen beide Poller
+        # wieder liefern. Ohne Fix bleiben die Zaehler dauerhaft stehen.
         try:
-            assert dev.counters.get("log_read", 0) > n_log, "log poller dead after one RPC timeout"
-            assert dev.counters.get("history_read", 0) > n_hist, "history poller dead after one RPC timeout"
+            await wait_for(lambda: dev.counters.get("log_read", 0) > n_log and
+                           dev.counters.get("history_read", 0) > n_hist, 13,
+                           what="log/history poller nach RPC-Timeout wieder aktiv")
         finally:
             stop.set(); task.cancel()
 
 
-@pytest.mark.xfail(strict=True, reason="S-03d: ein einzelner RPC-Timeout (Funkloch 10 s) "
-                   "beendet _poll_logs/_poll_history fuer die gesamte Session-Dauer; "
-                   "Logs/Historie werden bis zum naechsten Reconnect nicht mehr abgeholt")
+# Behoben: S-03d (siehe FINDINGS.md)
 def test_s3_blackhole_pollers_resume_after_link_recovers():
     run_async(_s3_blackhole_s2c_then_recover())
 

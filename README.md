@@ -193,10 +193,12 @@ Abbruch waehrend OTA (WS und HTTP), waehrend `dp_report`/`log_batch`/
 Offline-Verhalten (REST 409, keine Pufferung, Historien-Nachlieferung),
 Doppel-Connect, kaputte Nachrichten, ueberlange Frames, Slow-Loris, Replay/
 MAC/kid/Bearer, Server-Neustart, offene RPCs, OTA-Sonderfaelle, Reconnect-
-Sturm mit 20 Geraeten, Clock-Skew, Firmware-HTTP. Nachgewiesene
-Schwachstellen sind `xfail(strict=True)` mit Referenz `S-xx`; die Liste mit
-Ursache und Vorschlag steht in `tests/robustness/FINDINGS.md`. Die Tests
-sprechen nie ein echtes Geraet oder den Produktivserver an.
+Sturm mit 20 Geraeten, Clock-Skew, Firmware-HTTP. Befunde tragen die
+Referenz `S-xx`; `tests/robustness/FINDINGS.md` listet sie mit Ursache und
+Fix (die elf Befunde des ersten Durchlaufs sind behoben, die Tests laufen
+als Regressionstests). Ein neuer Befund wird als `xfail(strict=True)` mit
+Referenz markiert, bis er behoben ist. Die Tests sprechen nie ein echtes
+Geraet oder den Produktivserver an.
 
 ## Geräte-Registry (`devices.json`)
 

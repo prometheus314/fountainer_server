@@ -13,7 +13,8 @@ Simuliert die Funkstrecke eines Fountainers deterministisch (Seed):
   * Bandbreitendrosselung (Bytes/s, Token-Bucket)
   * Paket-Teilung (Chunking in n-Byte-Stuecke)
   * harte Trennung: sofort, nach n Bytes einer Richtung, nach t Sekunden
-  * Blackhole: Verbindung offen halten, nichts weiterleiten (Funkloch)
+  * Blackhole: Verbindung offen halten, Daten zurueckhalten und nach dem
+    Funkloch in Reihenfolge nachliefern (TCP-Retransmit-Verhalten)
   * Flapping: alle t Sekunden alle Verbindungen trennen
 
 Alle Parameter sind zur Laufzeit per set() aenderbar und wirken auf
@@ -178,9 +179,15 @@ class ChaosProxy:
                 data = await reader.read(4096)
                 if not data:
                     break
-                if self.blackhole is True or self.blackhole == direction:
-                    # Funkloch: Daten verschwinden, Verbindung bleibt offen.
-                    continue
+                # Funkloch: wie bei einem WLAN-Ausfall haelt TCP die Daten
+                # zurueck und liefert sie nach Rueckkehr des Links in Reihenfolge
+                # nach (Retransmit). Frames zu VERWERFEN waere unrealistisch:
+                # permessage-deflate (Context-Takeover) desynchronisiert dann
+                # und der Empfaenger beendet mit 1002.
+                while (self.blackhole is True or self.blackhole == direction) and not c.closed:
+                    await asyncio.sleep(0.05)
+                if c.closed:
+                    break
                 limit = self.cut_after_bytes.get(direction, 0)
                 if limit and sent + len(data) >= limit:
                     data = data[: max(0, limit - sent)]

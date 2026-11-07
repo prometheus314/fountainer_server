@@ -128,9 +128,9 @@ class FountainServer:
         """Receives and dispatches messages until the WS closes."""
         try:
             async for raw in ws:
-                try:
-                    msg = json.loads(raw)
-                except json.JSONDecodeError:
+                msg = session._parse_object(raw)
+                if msg is None:            # kaputtes JSON / Nicht-Objekt (S-07a)
+                    LOG.warning("device %s: non-object frame discarded", session.device_id)
                     continue
                 await session._dispatch(msg)
         except websockets.ConnectionClosed:
@@ -182,6 +182,11 @@ class FountainServer:
         except websockets.ConnectionClosed:
             pass
         finally:
+            # S-11: Aufrufer offener RPCs (command/dp_write/log_read) sofort
+            # mit ConnectionError wecken statt den Request-Timeout abzuwarten.
+            n = session.fail_pending()
+            if n:
+                LOG.info("device %s: %d offene Requests abgebrochen", device_id, n)
             # Only clean up + report "offline" if THIS session is still the
             # current one. If it has already been replaced by a reconnect, neither
             # the new session may be removed from self.sessions nor may "offline"

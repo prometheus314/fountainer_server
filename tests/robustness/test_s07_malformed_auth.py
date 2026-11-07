@@ -9,9 +9,9 @@
 """S6 / S7 / S8 / S9 / S14 — Doppel-Connect, kaputte Nachrichten, ueberlange
 Frames, Slow-Loris im Handshake, Replay/MAC/kid/Bearer, Clock-Skew.
 
-Die Faelle, die eine bekannte Luecke nachweisen, sind xfail(strict=True) mit
-Referenz S-xx (siehe FINDINGS.md): der Build bleibt gruen, die Luecke bleibt
-sichtbar, und ein Fix laesst den strikten xfail anschlagen."""
+Die Faelle S-07a..g (siehe FINDINGS.md) waren im ersten Durchlauf als
+xfail(strict=True) markierte Befunde; seit dem Fix vom 07.11.2026 laufen sie
+als normale Regressionstests."""
 import asyncio
 import json
 
@@ -82,20 +82,17 @@ def test_s7_device_alert_missing_fields_tolerated():
     run_async(_raw_after_handshake(json.dumps({"v": 2, "type": "device_alert", "ts": 1})))
 
 
-@pytest.mark.xfail(strict=True, reason="S-07a: JSON-Array statt Objekt -> AttributeError in "
-                   "DeviceSession._dispatch (msg.get) beendet die Session (fountain_proto/session.py)")
+# Behoben: S-07a (siehe FINDINGS.md)
 def test_s7_json_array_does_not_kill_session():
     run_async(_raw_after_handshake("[1, 2, 3]"))
 
 
-@pytest.mark.xfail(strict=True, reason="S-07b: dp_report mit dp als Liste -> TypeError in "
-                   "FountainAppServer._dp_merge (dict.update) beendet die Session (server/app.py)")
+# Behoben: S-07b (siehe FINDINGS.md)
 def test_s7_dp_report_dp_as_list_does_not_kill_session():
     run_async(_raw_after_handshake(json.dumps({"v": 2, "type": "dp_report", "ts": 1, "dp": [1, 2]})))
 
 
-@pytest.mark.xfail(strict=True, reason="S-07c: in_reply_to als Liste -> TypeError (unhashable) "
-                   "in DeviceSession._dispatch beendet die Session")
+# Behoben: S-07c (siehe FINDINGS.md)
 def test_s7_in_reply_to_unhashable_does_not_kill_session():
     run_async(_raw_after_handshake(json.dumps({"v": 2, "type": "command_result", "ts": 1,
                                                "in_reply_to": ["s-1"], "status": "applied"})))
@@ -153,28 +150,24 @@ def test_s9_proof_missing_auth_closed_4004():
                                  expect_code=4004, hello_first=True))
 
 
-@pytest.mark.xfail(strict=True, reason="S-07d: kaputtes JSON als hello -> JSONDecodeError in "
-                   "DeviceSession.handshake unbehandelt -> Verbindung endet mit 1011 statt 4000")
+# Behoben: S-07d (siehe FINDINGS.md)
 def test_s7_garbage_hello_closed_4000():
     run_async(_raw_pre_handshake(["{garbage"], expect_code=4000))
 
 
-@pytest.mark.xfail(strict=True, reason="S-07e: hello als JSON-Array -> AttributeError im Handshake "
-                   "-> 1011 statt 4000")
+# Behoben: S-07e (siehe FINDINGS.md)
 def test_s7_array_hello_closed_4000():
     run_async(_raw_pre_handshake(["[]"], expect_code=4000))
 
 
-@pytest.mark.xfail(strict=True, reason="S-07f: hello mit auth_kids als Zahl -> TypeError in "
-                   "Device.pick_kid -> 1011 statt 4004")
+# Behoben: S-07f (siehe FINDINGS.md)
 def test_s7_hello_auth_kids_not_list_closed_4004():
     run_async(_raw_pre_handshake([json.dumps({"v": 1, "type": "hello", "ts": 1, "device_id": DID,
                                               "auth_schemes": ["hmac-sha256"], "auth_kids": 1})],
                                  expect_code=4004))
 
 
-@pytest.mark.xfail(strict=True, reason="S-07g: Session-Proof ohne 'v'/'ts' -> KeyError in "
-                   "auth.mac_input -> 1011 statt 4004")
+# Behoben: S-07g (siehe FINDINGS.md)
 def test_s9_proof_missing_envelope_fields_closed_4004():
     run_async(_raw_pre_handshake([json.dumps({"type": "ota_check", "msg_id": "c",
                                               "current_version": "1.0.0",

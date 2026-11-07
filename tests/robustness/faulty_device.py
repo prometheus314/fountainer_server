@@ -83,7 +83,11 @@ class FaultyDevice(SimulatedDevice):
         return _now_ms() + self.clock_skew_ms
 
     async def _send(self, ws, msg: dict) -> None:
-        if "ts" in msg and self.clock_skew_ms:
+        # Skew nur auf UNSIGNIERTE Nachrichten anwenden: signierte (Session-
+        # Proof) tragen ts bereits aus _ts() und ts geht in die MAC ein — ein
+        # erneutes Stempeln nach einem Millisekunden-Tick ergab mac_mismatch
+        # (Flake in test_s14_clock_skew_*).
+        if "ts" in msg and self.clock_skew_ms and "auth" not in msg:
             msg["ts"] = self._ts()
         await ws.send(json.dumps(msg))
         if self.close_on and msg.get("type") == self.close_on:

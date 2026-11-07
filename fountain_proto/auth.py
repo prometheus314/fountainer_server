@@ -93,13 +93,27 @@ def verify(msg: dict, *, auth_key: bytes, expected_kid: str, direction: str,
     seq = auth.get("seq")
     if not isinstance(seq, int):
         return False, "bad_seq"
-    raw = mac_input(
-        v=msg["v"], mtype=msg["type"], direction=direction, device_id=device_id,
-        serial=msg.get("serial"), ts=msg["ts"], msg_id=msg.get("msg_id"),
-        in_reply_to=msg.get("in_reply_to"), kid=auth["kid"], seq=seq,
-        server_nonce=server_nonce, client_nonce=client_nonce,
-        bhash=body_hash_hex(msg),
-    )
+    # Pflichtfelder der Envelope: fehlen sie oder haben sie den falschen Typ,
+    # ist die Nachricht nicht verifizierbar (S-07g: vorher KeyError -> 1011).
+    for field in ("v", "type", "ts"):
+        if field not in msg:
+            return False, "missing_field"
+    if not isinstance(msg["type"], str) or isinstance(msg["ts"], (dict, list)) \
+            or isinstance(msg["v"], (dict, list)):
+        return False, "bad_field"
+    for field in ("serial", "msg_id", "in_reply_to"):
+        if msg.get(field) is not None and not isinstance(msg[field], str):
+            return False, "bad_field"
+    try:
+        raw = mac_input(
+            v=msg["v"], mtype=msg["type"], direction=direction, device_id=device_id,
+            serial=msg.get("serial"), ts=msg["ts"], msg_id=msg.get("msg_id"),
+            in_reply_to=msg.get("in_reply_to"), kid=auth["kid"], seq=seq,
+            server_nonce=server_nonce, client_nonce=client_nonce,
+            bhash=body_hash_hex(msg),
+        )
+    except (TypeError, ValueError):
+        return False, "bad_field"
     expected = compute_mac(auth_key, raw)
     if not hmac.compare_digest(expected, str(auth.get("mac", ""))):
         return False, "mac_mismatch"

@@ -30,8 +30,10 @@ class Device:
 
     def pick_kid(self, offered: list[str]) -> str | None:
         """Picks the first kid offered by the device that we know."""
-        for k in offered or []:
-            if k in self.auth_keys:
+        if not isinstance(offered, (list, tuple)):     # S-07f: Zahl/String statt Liste
+            return None
+        for k in offered:
+            if isinstance(k, str) and k in self.auth_keys:
                 return k
         return None
 

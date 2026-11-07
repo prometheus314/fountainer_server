@@ -66,18 +66,19 @@ async def _s1_stale_downloading_blocks_pollers():
         stop2 = asyncio.Event()
         t2 = asyncio.create_task(dev2.run(stop=stop2))
         await tb.wait_online()
-        await asyncio.sleep(2.0)
+        # Die Poller starten erst nach dem Connect-Burst (3 s bzw. 4 s), ohne
+        # Fix pausieren sie danach endlos in der 2-s-Schleife.
         try:
-            assert dev2.counters.get("log_read", 0) >= 1, \
-                "log poller pausiert wegen veraltetem ota_status=downloading"
-            assert dev2.counters.get("history_read", 0) >= 1
+            await wait_for(lambda: dev2.counters.get("log_read", 0) >= 1 and
+                           dev2.counters.get("history_read", 0) >= 1, 8,
+                           what="log/history poll nach Reconnect "
+                                "(Poller pausieren wegen veraltetem ota_status=downloading?)")
+            assert tb.state().get("ota_status") is None       # Schatten bereinigt
         finally:
             stop2.set(); t2.cancel()
 
 
-@pytest.mark.xfail(strict=True, reason="S-01b: ota_status=downloading der alten Session "
-                   "wird bei Reconnect nicht geloescht -> Poller pausieren dauerhaft "
-                   "(server/app.py _on_connect setzt ota_status nicht zurueck)")
+# Behoben: S-01b (siehe FINDINGS.md)
 def test_s1_stale_downloading_blocks_pollers_after_reconnect():
     run_async(_s1_stale_downloading_blocks_pollers())
 

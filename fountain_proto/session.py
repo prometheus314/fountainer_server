@@ -23,6 +23,8 @@ import os
 import secrets
 from typing import Any, Awaitable, Callable, Optional
 
+from websockets.exceptions import ConnectionClosed
+
 from . import _messages as M
 from . import auth
 from .devices import Device
@@ -159,14 +161,38 @@ class DeviceSession:
 
     # ---- Receive auth ------------------------------------------------------
     def _verify_c2s(self, msg: dict) -> None:
-        ok, reason = auth.verify(
-            msg, auth_key=self.auth_key, expected_kid=self.kid, direction="c2s",
-            device_id=self.device_id, server_nonce=self.server_nonce,
-            client_nonce=self.client_nonce)
+        try:
+            ok, reason = auth.verify(
+                msg, auth_key=self.auth_key, expected_kid=self.kid, direction="c2s",
+                device_id=self.device_id, server_nonce=self.server_nonce,
+                client_nonce=self.client_nonce)
+        except Exception as e:  # noqa: BLE001 — kaputte Envelope ist ein Auth-Fehler, kein 1011
+            raise AuthError(f"malformed ({type(e).__name__})") from None
         if not ok:
             raise AuthError(reason)
         if not self._replay.check(msg["auth"]["seq"]):
             raise AuthError("replay")
+
+    @staticmethod
+    def _parse_object(raw) -> Optional[dict]:
+        """JSON-Text -> dict; None bei kaputtem JSON oder Nicht-Objekt."""
+        try:
+            msg = json.loads(raw)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return None
+        return msg if isinstance(msg, dict) else None
+
+    def fail_pending(self, reason: str = "session closed") -> int:
+        """S-11: offene Request-Futures beim Verbindungsende sofort mit
+        ConnectionError abschliessen, statt den RPC-Timeout abzuwarten.
+        Liefert die Anzahl der abgebrochenen Requests."""
+        n = 0
+        for fut in list(self._pending.values()):
+            if not fut.done():
+                fut.set_exception(ConnectionError(reason))
+                n += 1
+        self._pending.clear()
+        return n
 
     # ---- Handshake ---------------------------------------------------------
     # A connection that completes TCP/TLS/WS upgrade but then goes SILENT
@@ -184,15 +210,22 @@ class DeviceSession:
             LOG.warning("handshake timeout (%s): no hello", self.device_id)
             await self.ws.close(4000, "handshake timeout")
             return False
-        hello = json.loads(raw)
-        if hello.get("type") != "hello":
+        # S-07d/e: kaputtes JSON oder Nicht-Objekt als erste Nachricht ist
+        # ein Protokollfehler des Clients (4000), kein interner Fehler (1011).
+        hello = self._parse_object(raw)
+        if hello is None or hello.get("type") != "hello":
+            LOG.warning("handshake (%s): expected hello, got %s",
+                        self.device_id, "non-object" if hello is None else hello.get("type"))
             await self.ws.close(4000, "expected hello")
             return False
 
         _wire("c2s", hello)
         self.client_nonce = hello.get("client_nonce")
-        chosen = self.device.pick_kid(hello.get("auth_kids") or [])
-        schemes = hello.get("auth_schemes") or []
+        kids = hello.get("auth_kids")
+        schemes = hello.get("auth_schemes")
+        chosen = self.device.pick_kid(kids if isinstance(kids, list) else [])
+        if not isinstance(schemes, list):
+            schemes = []
         if M.AUTH_SCHEME not in schemes or chosen is None:
             await self._raw_send(build_message(
                 "hello_ack", {"accepted": False, "reason": "auth_required",
@@ -213,11 +246,15 @@ class DeviceSession:
 
         # Session proof: the first c2s message (ota_check) must carry valid auth.
         try:
-            first = json.loads(await asyncio.wait_for(self.ws.recv(),
-                                                      self.HANDSHAKE_TIMEOUT_S))
+            first = self._parse_object(await asyncio.wait_for(self.ws.recv(),
+                                                              self.HANDSHAKE_TIMEOUT_S))
         except asyncio.TimeoutError:
             LOG.warning("handshake timeout (%s): no session proof", self.device_id)
             await self.ws.close(4000, "handshake timeout")
+            return False
+        if first is None:
+            LOG.warning("Session-Proof (%s): kein JSON-Objekt", self.device_id)
+            await self.ws.close(4004, "auth_failed")
             return False
         _wire("c2s", first)
         try:
@@ -250,27 +287,41 @@ class DeviceSession:
         if not await self.handshake():
             return
         async for raw in self.ws:
-            try:
-                msg = json.loads(raw)
-            except json.JSONDecodeError:
-                LOG.warning("<- invalid JSON discarded")
+            msg = self._parse_object(raw)
+            if msg is None:
+                LOG.warning("<- invalid JSON / non-object discarded")
                 continue
             await self._dispatch(msg)
 
     async def _dispatch(self, msg: dict) -> None:
         self.last_rx_ms = now_ms()      # sign of life for the heartbeat watchdog
+        if not isinstance(msg, dict):   # S-07a: JSON-Array o. ae. nach dem Handshake
+            LOG.warning("<- non-object message discarded (%s)", self.device_id)
+            return
         _wire("c2s", msg)
         irt = msg.get("in_reply_to")
-        if irt and irt in self._pending:
+        if isinstance(irt, str) and irt:        # S-07c: nur hashbare Ids
             fut = self._pending.get(irt)
-            if fut and not fut.done():
-                fut.set_result(msg)
+            if fut is not None:
+                if not fut.done():
+                    fut.set_result(msg)
+                return
+        elif irt is not None and not isinstance(irt, str):
+            LOG.warning("<- in_reply_to with bad type discarded (%s)", self.device_id)
             return
         name = msg.get("type", "")
-        cb = self.callbacks.get(name)
-        if cb is not None:
+        cb = self.callbacks.get(name if isinstance(name, str) else "")
+        if cb is None:
+            LOG.debug("<- %s (no callback)", name)
+            return
+        # S-07b: ein Fehler im Anwendungs-Callback (z. B. falscher Feldtyp)
+        # darf die Session nicht beenden; Verbindungsfehler laufen durch.
+        try:
             res = cb(self, msg)
             if asyncio.iscoroutine(res):
                 await res
-        else:
-            LOG.debug("<- %s (no callback)", name)
+        except ConnectionClosed:
+            raise
+        except Exception:  # noqa: BLE001
+            LOG.exception("callback for %s failed (%s) — message discarded",
+                          name, self.device_id)

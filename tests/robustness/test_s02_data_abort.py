@@ -82,9 +82,7 @@ async def _s2_no_duplicate_log_records():
             f"log records duplicated after reconnect: {len(keys)} rows, {len(set(keys))} unique"
 
 
-@pytest.mark.xfail(strict=True, reason="S-02b: Log-Cursor ist session-lokal (_poll_logs startet "
-                   "bei seq 0) -> nach jedem Reconnect werden alle RAM-Ring-Records erneut "
-                   "in DEVICE_LOGS/<id>/<boot>.jsonl geschrieben (Duplikate)")
+# Behoben: S-02b (siehe FINDINGS.md)
 def test_s2_log_records_not_duplicated_after_reconnect():
     run_async(_s2_no_duplicate_log_records())
 
@@ -155,8 +153,6 @@ async def _s11_pending_rpc_on_abort():
         assert dt < 2.0, f"pending RPC only failed after {dt:.1f} s (full request timeout)"
 
 
-@pytest.mark.xfail(strict=True, reason="S-11: offene Request-Futures werden beim "
-                   "Verbindungsende nicht abgebrochen -> Aufrufer wartet den vollen "
-                   "RPC-Timeout (5 s) ab, obwohl das Geraet laengst offline ist")
+# Behoben: S-11 (siehe FINDINGS.md)
 def test_s11_pending_rpc_fails_fast_on_disconnect():
     run_async(_s11_pending_rpc_on_abort())
