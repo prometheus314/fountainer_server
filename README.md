@@ -168,16 +168,35 @@ Die TLS-/mTLS-Konfiguration (PKI-Mount `../DO_NOT_COMMIT/CA` → `/ca` und die
 ## Tests
 
 ```bash
-pip install -r requirements.txt
-python -m pytest tests/ -q
+./build.sh                 # venv (websockets 12) + ALLE Tests + Docker-Image
+./build.sh --no-docker     # nur venv + Tests
+./build.sh -k S7           # pytest-Ausdruck durchreichen
 ```
 
-Deckt ab: goldener Auth-Vektor + Sign/Verify/Tamper + Anti-Replay; vollständiger
+`build.sh` legt die Umgebung ausserhalb des Repos an
+(`${FOUNTAINER_BUILD_DIR:-~/.cache/fountainer_build}/server_venv`) und fuehrt
+bei jedem Build `tests/` komplett aus. Manuell: `python -m pytest tests/ -q`.
+
+`tests/` deckt ab: goldener Auth-Vektor + Sign/Verify/Tamper + Anti-Replay; vollständiger
 Handshake mit signiertem `command`/`dp_write` und `dp_read`/`dp_report`; abgewiesener
 Bearer-Token; **OTA end-to-end** (Angebot → HTTP-Download → Hash-Prüfung → `applied`)
 sowie „kein Update bei gleicher Version"; **Log-Pull end-to-end** (Poller,
 JSONL, Dedup, Previous-Boot-Bergung) und **Druck-Historie end-to-end**
 (Backfill, seq-Dedup, Wanduhr-Anker, `?since_i=`-Filter).
+
+**`tests/robustness/`** (Arbeitspaket 07.11.26, Aufgabe 4): Protokoll-
+Robustheit gegen Verbindungsabbrueche und Fehlverhalten, mit dem TCP-
+Stoerproxy `chaos_proxy.py` (Latenz, Jitter, Drosselung, Chunking, Funkloch,
+Flapping) und dem Fehler-Simulator `faulty_device.py`. Szenarien S1–S15:
+Abbruch waehrend OTA (WS und HTTP), waehrend `dp_report`/`log_batch`/
+`history_batch`, schlechte Verbindung und Wiederaufnahme, Flapping,
+Offline-Verhalten (REST 409, keine Pufferung, Historien-Nachlieferung),
+Doppel-Connect, kaputte Nachrichten, ueberlange Frames, Slow-Loris, Replay/
+MAC/kid/Bearer, Server-Neustart, offene RPCs, OTA-Sonderfaelle, Reconnect-
+Sturm mit 20 Geraeten, Clock-Skew, Firmware-HTTP. Nachgewiesene
+Schwachstellen sind `xfail(strict=True)` mit Referenz `S-xx`; die Liste mit
+Ursache und Vorschlag steht in `tests/robustness/FINDINGS.md`. Die Tests
+sprechen nie ein echtes Geraet oder den Produktivserver an.
 
 ## Geräte-Registry (`devices.json`)
 
