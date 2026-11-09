@@ -72,8 +72,9 @@ def test_make_chunks_layout():
     with pytest.raises(ST.ScriptTransferError, match="missing"):
         ST.assemble(chunks[:2])
     assert len(ST.make_chunks("x" * 4096)) == 11
+    assert len(ST.make_chunks("x" * 16384)) == 43
     with pytest.raises(ValueError):
-        ST.make_chunks("x" * 4097)
+        ST.make_chunks("x" * 16385)
     with pytest.raises(ValueError):
         ST.make_chunks("")
 
@@ -143,7 +144,7 @@ async def _scenario():
                 assert r["status"] == "rejected" and r["error"] == "crc_mismatch"
                 r = await sess.command("script_put", **chunks[1])
                 assert r["error"] == "seq_mismatch"           # no transfer open
-                r = await sess.command("script_put", **{**chunks[0], "size": 5000, "total": 14})
+                r = await sess.command("script_put", **{**chunks[0], "size": 20000, "total": 53})
                 assert r["error"] == "too_large"
                 r = await sess.command("script_put", **{**chunks[0], "data": "Zm9v"})
                 assert r["error"] == "chunk_size"
@@ -187,7 +188,7 @@ async def _web_scenario():
                                       json={"device_id": DID, "script": "   "}) as r:
                         assert r.status == 400
                     async with s.post(f"{base}/api/script_put",
-                                      json={"device_id": DID, "script": "x" * 4097}) as r:
+                                      json={"device_id": DID, "script": "x" * 16385}) as r:
                         assert r.status == 400
 
                     async with s.post(f"{base}/api/script_put",

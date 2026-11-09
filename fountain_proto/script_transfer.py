@@ -8,7 +8,8 @@
 
 """Chunked script transfer (firmware DOKU/Scripting.md §10).
 
-A device script (UTF-8 JavaScript, <= MAX_BYTES) travels inside the signed
+A device script (UTF-8 JavaScript, <= MAX_BYTES; 4 kB on devices without
+the script partition) travels inside the signed
 `command` message as `script_put` chunks of CHUNK_RAW bytes, Base64-encoded,
 so every frame stays below the device's 1-kB WebSocket buffer. The last
 chunk stages the body on the device; `Script_Command` 1 (dp_write) then
@@ -22,7 +23,8 @@ import base64
 import zlib
 
 CHUNK_RAW = 384                  # bytes per chunk (512 Base64 chars)
-MAX_BYTES = 4096                 # SCRIPT_MAX_BYTES of the NVS-blob tier
+MAX_BYTES = 16384                # SCRIPT_MAX_BYTES (partition tier); devices without the
+                                 # "script" partition accept 4096 and answer too_large above
 CHUNK_B64 = CHUNK_RAW // 3 * 4
 
 SCRIPT_CMD_SAVE, SCRIPT_CMD_ACTIVATE, SCRIPT_CMD_RESET, SCRIPT_CMD_STOP = 1, 2, 3, 4

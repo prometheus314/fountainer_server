@@ -293,7 +293,8 @@
         <button class="danger" id="screset">Reset (delete)</button>
       </div>
       <div class="meta" style="margin-top:.5rem">Upload sends the text in signed
-        <code>script_put</code> chunks (384 B each, max 4096 B) and then
+        <code>script_put</code> chunks (384 B each; max 16384 B, 4096 B on devices without
+        the script flash partition) and then
         <code>Script_Command</code> 1 (save) / 2 (activate). The device compiles the
         script on activate; a load error appears in <code>Script_Error</code> below.</div>
       <div class="res" id="scres"></div>
@@ -733,8 +734,8 @@ function renderScriptState(){
 function scUpdateSize(){
   const n = new TextEncoder().encode(document.getElementById("scsrc").value).length;
   const el = document.getElementById("scsize");
-  el.textContent = `${n} / 4096 bytes` + (n>4096 ? " — too large" : "");
-  el.style.color = n>4096 ? "#b42318" : "";
+  el.textContent = `${n} / 16384 bytes` + (n>16384 ? " — too large" : (n>4096 ? " (needs the script partition)" : ""));
+  el.style.color = n>16384 ? "#b42318" : "";
 }
 function buildScriptControls(){
   const res = document.getElementById("scres");

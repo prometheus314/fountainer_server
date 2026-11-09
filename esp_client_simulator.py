@@ -206,7 +206,7 @@ class SimulatedDevice:
     # ---- Control/write messages --------------------------------------------
     # ---- Script transfer (firmware script_proto.c / script_chunks.c) --------
     SCRIPT_CHUNK_RAW = 384
-    SCRIPT_MAX_BYTES = 4096
+    SCRIPT_MAX_BYTES = 16384
 
     def _script_put(self, msg: dict) -> dict:
         """One script_put chunk -> same answers as the firmware assembler."""

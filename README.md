@@ -140,7 +140,7 @@ Gerät gibt es anklickbare Buttons, die genau die Protokoll-RPCs auslösen:
 | Snapshot lesen | `dp_read` | fordert `dp_report` an, zeigt die Datenpunkte |
 | dp_write (Feld + Wert) | `dp_write` (signiert) | schreibt einen Konfig-Datenpunkt, zeigt `readback` |
 | ota_cancel | `ota_cancel` (signiert) | bricht ein laufendes OTA ab |
-| Seite **Script**: Upload & save / Upload & activate | `command` `script_put` ×n + `dp_write` `Script_Command` 1 (/2) | JavaScript aus Textarea oder Datei (max 4096 B) in Chunks zum Gerät, speichern bzw. aktivieren; zeigt `Script_State/_Size/_CRC/_Error`, Ticks |
+| Seite **Script**: Upload & save / Upload & activate | `command` `script_put` ×n + `dp_write` `Script_Command` 1 (/2) | JavaScript aus Textarea oder Datei (max 16384 B; 4096 B ohne Script-Partition) in Chunks zum Gerät, speichern bzw. aktivieren; zeigt `Script_State/_Size/_CRC/_Error`, Ticks |
 | Seite **Script**: Download / Activate / Stop / Reset | `command` `script_get` ×n · `dp_write` `Script_Command` 2 / 4 / 3 | gespeichertes Script zurückholen bzw. Engine steuern |
 
 Die Seite zeigt außerdem online/authentisiert-Status, letzte Telemetrie
