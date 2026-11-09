@@ -169,6 +169,7 @@ class AdminWeb:
                 "alerts": st.get("alerts", [])[-5:],
                 "events": st.get("events", [])[-30:],
                 "logs": st.get("logs", [])[-50:],
+                "script_logs": st.get("script_logs", [])[-100:],
             })
         firmware = [{"filename": im.filename, "version": im.version,
                      "size": im.size, "sha256": im.sha256}

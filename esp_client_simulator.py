@@ -261,27 +261,47 @@ class SimulatedDevice:
                 "crc": zlib.crc32(self.script) & 0xFFFFFFFF,
                 "data": base64.b64encode(part).decode("ascii")}
 
+    def _script_log(self, ev: int, text: str, args: Optional[list] = None) -> None:
+        """Append a scripting log record (LOG_MOD_SCRIPT 10, events 1000..1008
+        like logging.h) to the synthetic ring so log_read delivers it."""
+        self._log_seed()
+        rec = {"s": self._log_records[-1]["s"] + 1, "u": _now_ms() % 100000000,
+               "ev": ev, "mod": 10, "lvl": 1 if ev in (1004, 1006) else 3, "t": text}
+        if args:
+            rec["a"] = args
+        self._log_records.append(rec)
+
     def _script_command(self, cmd: int) -> Optional[str]:
-        """Script_Command 1..4 like scripting.c; returns an error text or None."""
+        """Script_Command 1..4 like scripting.c; returns an error text or None.
+        Mirrors the firmware's log records (SCRIPT_SAVED/ACTIVATED/RESET/
+        STOPPED/ERROR and one SCRIPT_LOG line from the 'script')."""
         if cmd == 1:
             if self.script_staged is None:
                 self.script_state, self.script_error = 3, "no_upload"
+                self._script_log(1004, "no_upload")
                 return "no_upload"
             self.script, self.script_staged = self.script_staged, None
             self.script_state, self.script_error = 1, ""
+            self._script_log(1000, "script saved", [len(self.script), zlib.crc32(self.script)])
         elif cmd == 2:
             if not self.script:
                 self.script_state, self.script_error = 3, "no_script"
+                self._script_log(1004, "no_script")
                 return "no_script"
             if b"tick" not in self.script:
                 self.script_state, self.script_error = 3, "TypeError: no tick() function"
+                self._script_log(1004, self.script_error)
                 return self.script_error
             self.script_state, self.script_error = 2, ""
+            self._script_log(1001, "script activated", [len(self.script), zlib.crc32(self.script)])
+            self._script_log(1007, "simulated script started")
         elif cmd == 3:
             self.script = self.script_staged = None
             self.script_state, self.script_error = 0, ""
+            self._script_log(1002, "script reset")
         elif cmd == 4:
             self.script_state = 4 if self.script else 0
+            self._script_log(1003, "script stopped")
         else:
             return "invalid_command"
         return None

@@ -28,7 +28,8 @@ DEVICE_LOGS/                per Log-Poller gezogene Gerätelogs (JSONL, pro boot
 esp_client_simulator.py     echter v2.2-Geräte-Simulator (für Tests/manuell)
 local_maintenance_client.py Wartungszugang zum lokalen WSS-Server der Firmware
                             (Port 4443, mTLS): --read/--full/--write/--command/--history,
-                            --script-put DATEI [--activate] / --script-get [DATEI] / --script-command N
+                            --script-put DATEI [--activate] / --script-get [DATEI] / --script-command N,
+                            --log-read [SEQ] [--script-log] (Gerätelog, nur Scripting-Records)
 tests/                      pytest: goldener Vektor, Integration, OTA, Log-Pull, Historie
 ../DO_NOT_COMMIT/CA/        Testbed-PKI (Root-CA, Server-/Geräte-Zertifikate) — nicht im Repo
 ```
@@ -142,6 +143,7 @@ Gerät gibt es anklickbare Buttons, die genau die Protokoll-RPCs auslösen:
 | ota_cancel | `ota_cancel` (signiert) | bricht ein laufendes OTA ab |
 | Seite **Script**: Upload & save / Upload & activate | `command` `script_put` ×n + `dp_write` `Script_Command` 1 (/2) | JavaScript aus Textarea oder Datei (max 16384 B; 4096 B ohne Script-Partition) in Chunks zum Gerät, speichern bzw. aktivieren; zeigt `Script_State/_Size/_CRC/_Error`, Ticks |
 | Seite **Script**: Download / Activate / Stop / Reset | `command` `script_get` ×n · `dp_write` `Script_Command` 2 / 4 / 3 | gespeichertes Script zurückholen bzw. Engine steuern |
+| Seite **Script**: Script-Log | `log_read` (Log-Poller) | Scripting-Records des Gerätelogs (Modul `script`, Ereignisse 1000–1008: saved/activated/stopped/error/fault und die `log()`-Zeilen des Scripts) als eigener Feed, `FAIL`-Zeilen rot — Ergebnisse eines gerätegetriebenen Tests wie `pump_scenarios.js`; `/api/devices` liefert sie als `script_logs` (letzte 100) |
 
 Die Seite zeigt außerdem online/authentisiert-Status, letzte Telemetrie
 (`dp_report`/`heartbeat`), `ota_status`, Alerts und die Firmware in `FIRMWARE_UPDATES`
@@ -187,7 +189,7 @@ Bearer-Token; **OTA end-to-end** (Angebot → HTTP-Download → Hash-Prüfung �
 sowie „kein Update bei gleicher Version"; **Log-Pull end-to-end** (Poller,
 JSONL, Dedup, Previous-Boot-Bergung), **Druck-Historie end-to-end**
 (Backfill, seq-Dedup, Wanduhr-Anker, `?since_i=`-Filter) und **Script-Transfer**
-(`tests/test_script.py`: Chunk-Helfer + CRC-Vektor, Upload/Download/
+(`tests/test_script.py`: Chunk-Helfer + CRC-Vektor, Script-Log-Schatten, Upload/Download/
 Script_Command gegen den Simulator inkl. abgewiesener Chunks, Admin-API
 `/api/script_put|script_get|script_command`).
 

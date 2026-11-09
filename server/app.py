@@ -266,6 +266,15 @@ class FountainAppServer:
         buf = self._state(device_id).setdefault("logs", [])
         buf.extend({"boot_id": boot_id, **r} for r in fresh)
         del buf[:-200]
+        # Scripting records (LOG_MOD_SCRIPT, events 1000..1099: saved/activated/
+        # error/fault and the script's own log() lines) get their own shadow so
+        # the admin page "Script" can show results of a device-side test run
+        # (e.g. examples/scripts/pump_scenarios.js) without digging through the
+        # full device log.
+        sbuf = self._state(device_id).setdefault("script_logs", [])
+        sbuf.extend({"boot_id": boot_id, **r} for r in fresh
+                    if 1000 <= int(r.get("ev") or 0) <= 1099)
+        del sbuf[:-100]
 
     @staticmethod
     def _jsonl_max_seq(path: Path) -> int:

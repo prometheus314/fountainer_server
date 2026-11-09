@@ -6,6 +6,8 @@ Fountainer-Geraets (firmware_server.md; Umsetzungsplan AP7).
     python3 local_maintenance_client.py --host <geraete-ip> [--read Name ...]
     python3 local_maintenance_client.py --host <ip> --full        # Voll-Snapshot
     python3 local_maintenance_client.py --host <ip> --write K=V   # Read-only: "rejected"
+    python3 local_maintenance_client.py --host <ip> --script-put pump_scenarios.js --activate
+    python3 local_maintenance_client.py --host <ip> --log-read --script-log   # PASS/FAIL-Zeilen
 
 Rollen: Transport-CLIENT (websockets.connect), aber Fountain-SERVER — die
 bestehende fountain_proto.DeviceSession macht den kompletten Handshake
@@ -54,6 +56,12 @@ async def recv_loop(ws, sess: DeviceSession):
         pass
 
 
+# Scripting-Ereignisse (logging.h LOG_EVT_SCRIPT_*), Modul 10.
+SCRIPT_EVENTS = {1000: "script saved", 1001: "script activated", 1002: "script reset",
+                 1003: "script stopped", 1004: "script error", 1005: "script started",
+                 1006: "script fault", 1007: "script log", 1008: "script engine"}
+
+
 async def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--host", required=True)
@@ -78,6 +86,11 @@ async def main() -> int:
                     help="gespeichertes Script laden (in DATEI oder auf stdout)")
     ap.add_argument("--script-command", type=int, choices=(1, 2, 3, 4), metavar="N",
                     help="Script_Command: 1 speichern, 2 aktivieren, 3 zuruecksetzen, 4 stoppen")
+    ap.add_argument("--log-read", nargs="?", const=0, type=int, metavar="SINCE_SEQ",
+                    help="Geraetelog (log_read) ab SINCE_SEQ komplett lesen und ausgeben")
+    ap.add_argument("--script-log", action="store_true",
+                    help="mit --log-read: nur Scripting-Records (Modul script: saved/activated/"
+                         "error/fault + log()-Zeilen, z. B. PASS/FAIL von pump_scenarios.js)")
     args = ap.parse_args()
 
     device = DeviceRegistry.from_json(args.registry).get(args.device)
@@ -131,6 +144,30 @@ async def main() -> int:
                 else:
                     Path(args.script_get).write_text(res["source"], encoding="utf-8")
                     print(f"script_get: {res['size']} B -> {args.script_get}")
+            if args.log_read is not None:
+                since, total = args.log_read, 0
+                while True:
+                    rep = await sess.log_read(since, max_records=64)
+                    recs = rep.get("records") or []
+                    if total == 0:
+                        print(f"log_read: boot_id={rep.get('boot_id')} "
+                              f"first_avail={rep.get('first_seq_available')} "
+                              f"next_seq={rep.get('next_seq')} dropped={rep.get('dropped_count')} "
+                              f"overflow={rep.get('overflow')}")
+                    for r in recs:
+                        ev = int(r.get("ev") or 0)
+                        if args.script_log and not 1000 <= ev <= 1099:
+                            continue
+                        name = SCRIPT_EVENTS.get(ev, f"ev{ev}")
+                        args_s = f" {r['a']}" if r.get("a") else ""
+                        print(f"  seq={r.get('s'):>6} up={int(r.get('u') or 0) / 1000.0:9.1f}s "
+                              f"L{r.get('lvl')} {name}: {r.get('t', '')}{args_s}")
+                    total += len(recs)
+                    nxt = int(rep.get("next_seq") or 0)
+                    if not recs or nxt <= since:
+                        break
+                    since = nxt - 1 if recs[-1].get("s") is None else int(recs[-1]["s"])
+                print(f"log_read: {total} Records")
             if args.history is not None:
                 rep = await sess.history_read(args.history)
                 samples = rep.get("samples") or []

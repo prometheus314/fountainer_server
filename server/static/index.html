@@ -299,6 +299,14 @@
         script on activate; a load error appears in <code>Script_Error</code> below.</div>
       <div class="res" id="scres"></div>
     </div>
+    <div class="card">
+      <h2>Script log (device log, module script)</h2>
+      <div class="meta">Saved/activated/stopped/error records and the script's own
+        <code>log()</code> lines, pulled with the device log (<code>log_read</code>, up to 60 s
+        delay). A device-side test such as <code>pump_scenarios.js</code> reports
+        <code>PASS</code>/<code>FAIL</code> per scenario here.</div>
+      <div id="sclog"></div>
+    </div>
   </section>
 </main>
 
@@ -562,7 +570,7 @@ function feed(items, fmt){
 const evFmt = e =>
   `<div class="ev ${e.level||'info'}"><span class="t">${e.t}</span><span class="m">${e.text}</span></div>`;
 const LOG_LVL = {1:"ERROR",2:"WARN",3:"INFO",4:"DEBUG",5:"TRACE"};
-const LOG_MOD = {1:"system",2:"wlan",3:"pump",4:"ota",5:"event",6:"task",7:"app",8:"idf"};
+const LOG_MOD = {1:"system",2:"wlan",3:"pump",4:"ota",5:"event",6:"task",7:"app",8:"idf",9:"canopen",10:"script",11:"web"};
 const LOG_EVT = {1:"", 100:"boot",101:"ready",102:"low memory",103:"fatal",
   120:"climate sensor",121:"nvs save failed",
   700:"wd timeout",701:"wd recovered",702:"wd reboot",703:"wd brake",704:"wd boot diagnosis",
@@ -572,7 +580,9 @@ const LOG_EVT = {1:"", 100:"boot",101:"ready",102:"low memory",103:"fatal",
   400:"pump state",401:"pump fault",402:"pump fault cleared",
   410:"pm sample",411:"pm event summary",412:"event label",413:"relay fail",
   500:"config saved",501:"config restored",502:"power mode",503:"dp write",
-  600:"task started",601:"task stopped",602:"cycle overrun",603:"stack low", 800:""};
+  600:"task started",601:"task stopped",602:"cycle overrun",603:"stack low", 800:"",
+  1000:"script saved",1001:"script activated",1002:"script reset",1003:"script stopped",
+  1004:"script error",1005:"script started",1006:"script fault",1007:"script log",1008:"script engine"};
 const fmtUp = ms => { const s=Math.floor(ms/1000);
   return (s>=3600?Math.floor(s/3600)+"h":"")+Math.floor(s%3600/60)+"m"+(s%60)+"s"; };
 const logFmt = r => {
@@ -583,6 +593,8 @@ const logFmt = r => {
   return `<div class="ev ${cls}"><span class="t">${fmtUp(r.u)}</span>`+
          `<span class="m">${lvl} ${LOG_MOD[r.mod]||r.mod}: ${parts}</span></div>`;
 };
+
+const scLogFmt = r => logFmt((r.ev===1007 && /^FAIL/.test(r.t||"")) ? {...r, lvl:1} : r);
 
 /* ================= datapoint table ================= */
 const DP_GROUPS = ["Device_","System_","Ambient_","Fon_","Network_","Backup_","Script_","Web_"];
@@ -794,6 +806,7 @@ function renderAll(){
   document.getElementById("dashevents").innerHTML = feed((d?.events||[]).slice(-8), evFmt);
   document.getElementById("srvevents").innerHTML = feed(d?.events, evFmt);
   document.getElementById("devlog").innerHTML = feed(d?.logs, logFmt);
+  document.getElementById("sclog").innerHTML = feed(d?.script_logs, scLogFmt);
   document.getElementById("fwbox").innerHTML = FIRMWARE.length
     ? `<table><thead><tr><th>File</th><th>Version</th><th>Size</th><th>SHA-256</th></tr></thead><tbody>`
       + FIRMWARE.map(f=>`<tr><td class="name">${f.filename}</td><td class="val">${f.version}</td>`

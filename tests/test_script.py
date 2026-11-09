@@ -232,3 +232,65 @@ async def _web_scenario():
 
 def test_script_web_api():
     asyncio.run(_web_scenario())
+
+
+# ---- script log shadow (device log records of module script) -----------------
+async def _script_log_scenario():
+    ws_port, web_port = free_port(), free_port()
+    with tempfile.TemporaryDirectory() as fwdir, tempfile.TemporaryDirectory() as logdir:
+        app = FountainAppServer(_registry(), fwdir, ws_host="127.0.0.1", ws_port=ws_port,
+                                http_host="127.0.0.1", http_port=0, public_host="127.0.0.1",
+                                web_host="127.0.0.1", web_port=web_port,
+                                admin_user="admin", admin_password="s3cret",
+                                device_log_dir=logdir,
+                                log_poll_fast_s=0.2, log_poll_slow_s=0.3)
+        base = f"http://127.0.0.1:{web_port}"
+        async with app.serve():
+            sim = SimulatedDevice(f"ws://127.0.0.1:{ws_port}/ws", device_id=DID, serial=SERIAL,
+                                  token=TOKEN, key_hex=KEY_HEX, fw_version="4.44.0",
+                                  report_interval=0.3)
+            stop = asyncio.Event()
+            task = asyncio.create_task(sim.run(stop=stop))
+            try:
+                sess = await _wait_negotiated(app)
+                res = await sess.script_put(SCRIPT_1000, activate=True)
+                assert res["activated"]
+                # Simulator mirrors the firmware: SCRIPT_SAVED, SCRIPT_ACTIVATED and
+                # one SCRIPT_LOG line land in its log ring ...
+                evs = [r["ev"] for r in sim._log_records]
+                assert evs[-3:] == [1000, 1001, 1007]
+                # ... and the log poller (3 s connect grace + fast cadence) sorts
+                # them into the script_logs shadow next to the full log.
+                st = app.device_state[DID]
+                for _ in range(400):
+                    if any(r.get("ev") == 1007 for r in st.get("script_logs", [])):
+                        break
+                    await asyncio.sleep(0.02)
+                sl = st["script_logs"]
+                assert [r["ev"] for r in sl] == [1000, 1001, 1007]
+                assert all(r["mod"] == 10 for r in sl)
+                assert sl[-1]["t"] == "simulated script started"
+                assert all(1000 <= r["ev"] <= 1099 for r in sl)      # only module script
+                assert any(r["ev"] == 100 for r in st["logs"])        # full log keeps boot etc.
+                # Exposed to the admin page.
+                async with aiohttp.ClientSession(
+                        cookie_jar=aiohttp.CookieJar(unsafe=True)) as s:
+                    await s.post(f"{base}/login", data={"username": "admin", "password": "s3cret"})
+                    async with s.get(f"{base}/api/devices") as r:
+                        d = next(x for x in (await r.json())["devices"] if x["device_id"] == DID)
+                        assert [x["ev"] for x in d["script_logs"]] == [1000, 1001, 1007]
+                        assert d["script_logs"][-1]["t"] == "simulated script started"
+                # A stop adds SCRIPT_STOPPED; the shadow stays bounded (100).
+                await sess.script_command(4)
+                for _ in range(400):
+                    if any(r.get("ev") == 1003 for r in st["script_logs"]):
+                        break
+                    await asyncio.sleep(0.02)
+                assert st["script_logs"][-1]["ev"] == 1003 and len(st["script_logs"]) <= 100
+            finally:
+                stop.set()
+                task.cancel()
+
+
+def test_script_log_shadow():
+    asyncio.run(_script_log_scenario())
