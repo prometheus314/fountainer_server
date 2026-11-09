@@ -97,6 +97,15 @@ class FountainServer:
     async def command(self, device_id: str, command: str, **kw) -> dict:
         return await self.session(device_id).command(command, **kw)
 
+    async def script_put(self, device_id: str, source, **kw) -> dict:
+        return await self.session(device_id).script_put(source, **kw)
+
+    async def script_get(self, device_id: str) -> dict:
+        return await self.session(device_id).script_get()
+
+    async def script_command(self, device_id: str, cmd: int) -> dict:
+        return await self.session(device_id).script_command(cmd)
+
     # ---- HTTP upgrade: check Bearer -----------------------------------------
     def _process_request(self, path, request_headers):
         query = parse_qs(urlsplit(path).query)

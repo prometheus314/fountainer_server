@@ -29,6 +29,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from fountain_proto import script_transfer
+
 LOG = logging.getLogger("fountain.web")
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -222,6 +224,37 @@ class AdminWeb:
         names = data.get("names") or []
         return await self._invoke(lambda: self.app.dp_read(did, names))
 
+    # ---- Script upload / download (page "Script") ---------------------------
+    async def api_script_put(self, request):
+        data = await request.json()
+        did = data.get("device_id")
+        src = data.get("script")
+        if not isinstance(src, str) or not src.strip():
+            return web.json_response({"error": "empty script"}, status=400)
+        if len(src.encode("utf-8")) > script_transfer.MAX_BYTES:
+            return web.json_response(
+                {"error": f"script too large (max {script_transfer.MAX_BYTES} bytes)"}, status=400)
+        activate = bool(data.get("activate"))
+        return await self._invoke(lambda: self.app.script_put(did, src, activate=activate))
+
+    async def api_script_get(self, request):
+        data = await request.json()
+        did = data.get("device_id")
+        return await self._invoke(lambda: self.app.script_get(did))
+
+    async def api_script_command(self, request):
+        data = await request.json()
+        did = data.get("device_id")
+        try:
+            cmd = int(data.get("command"))
+        except (TypeError, ValueError):
+            cmd = 0
+        if cmd not in (1, 2, 3, 4):
+            return web.json_response({"error": "command must be 1..4"}, status=400)
+        label = {1: "save", 2: "activate", 3: "reset", 4: "stop"}[cmd]
+        return await self._invoke(lambda: self.app.script_command(did, cmd),
+                                  event_device=did, event_text=f"Script_Command {label}")
+
     async def api_ota_cancel(self, request):
         data = await request.json()
         did = data.get("device_id")
@@ -246,6 +279,8 @@ class AdminWeb:
         except TimeoutError:
             return web.json_response({"ok": False, "error": "timeout (no response)"},
                                      status=504)
+        except script_transfer.ScriptTransferError as e:   # device rejected a step
+            return web.json_response({"ok": False, "error": str(e)}, status=422)
         except Exception as e:                       # noqa: BLE001
             LOG.exception("Control call failed")
             return web.json_response({"ok": False, "error": repr(e)}, status=500)
@@ -265,6 +300,9 @@ class AdminWeb:
             web.post("/api/dp_write", self.api_dp_write),
             web.post("/api/dp_read", self.api_dp_read),
             web.post("/api/ota_cancel", self.api_ota_cancel),
+            web.post("/api/script_put", self.api_script_put),
+            web.post("/api/script_get", self.api_script_get),
+            web.post("/api/script_command", self.api_script_command),
         ])
         aio.router.add_static("/static/", path=str(STATIC), name="static")
         return aio

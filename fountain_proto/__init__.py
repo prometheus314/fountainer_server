@@ -16,12 +16,12 @@ Public API:
 The message layer (`_messages.py`) is generated from fountain_proto_schema/schema.py.
 """
 from . import _messages as messages
-from . import auth, catalog, envelope
+from . import auth, catalog, envelope, script_transfer
 from .devices import Device, DeviceRegistry
 from .server import FountainServer
 from .session import AuthError, DeviceSession
 
 __all__ = [
     "FountainServer", "DeviceSession", "DeviceRegistry", "Device", "AuthError",
-    "messages", "auth", "envelope", "catalog",
+    "messages", "auth", "envelope", "catalog", "script_transfer",
 ]

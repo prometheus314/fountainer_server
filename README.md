@@ -27,7 +27,8 @@ FIRMWARE_UPDATES/           OTA-Images (*.bin)
 DEVICE_LOGS/                per Log-Poller gezogene Gerätelogs (JSONL, pro boot_id)
 esp_client_simulator.py     echter v2.2-Geräte-Simulator (für Tests/manuell)
 local_maintenance_client.py Wartungszugang zum lokalen WSS-Server der Firmware
-                            (Port 4443, mTLS): --read/--full/--write/--command/--history
+                            (Port 4443, mTLS): --read/--full/--write/--command/--history,
+                            --script-put DATEI [--activate] / --script-get [DATEI] / --script-command N
 tests/                      pytest: goldener Vektor, Integration, OTA, Log-Pull, Historie
 ../DO_NOT_COMMIT/CA/        Testbed-PKI (Root-CA, Server-/Geräte-Zertifikate) — nicht im Repo
 ```
@@ -45,6 +46,7 @@ Der einzige Eingriff in das Framework ist ein additiver Hook `on_ota_check`
 | s2c | `ota_available` | **signiert** | server-attestierte `size`/`crc32`/`sha256` + URL |
 | s2c | `ota_none` | – | kein Update |
 | s2c | `command` | **signiert** | `command()` → wartet auf `command_result` |
+| s2c | `command` = `script_put` / `script_get` | **signiert** | `script_put()` / `script_get()` — Geräte-Script in Base64-Chunks (384 B) hoch-/herunterladen, Speichern/Aktivieren über `Script_Command` (`script_command()`); Helfer `fountain_proto/script_transfer.py` |
 | c2s | `command_result` | – | Antwortkorrelation (in_reply_to) |
 | s2c | `dp_write` | **signiert** | `dp_write()` → wartet auf `dp_write_result` |
 | c2s | `dp_write_result` | – | Antwortkorrelation |
@@ -138,6 +140,8 @@ Gerät gibt es anklickbare Buttons, die genau die Protokoll-RPCs auslösen:
 | Snapshot lesen | `dp_read` | fordert `dp_report` an, zeigt die Datenpunkte |
 | dp_write (Feld + Wert) | `dp_write` (signiert) | schreibt einen Konfig-Datenpunkt, zeigt `readback` |
 | ota_cancel | `ota_cancel` (signiert) | bricht ein laufendes OTA ab |
+| Seite **Script**: Upload & save / Upload & activate | `command` `script_put` ×n + `dp_write` `Script_Command` 1 (/2) | JavaScript aus Textarea oder Datei (max 4096 B) in Chunks zum Gerät, speichern bzw. aktivieren; zeigt `Script_State/_Size/_CRC/_Error`, Ticks |
+| Seite **Script**: Download / Activate / Stop / Reset | `command` `script_get` ×n · `dp_write` `Script_Command` 2 / 4 / 3 | gespeichertes Script zurückholen bzw. Engine steuern |
 
 Die Seite zeigt außerdem online/authentisiert-Status, letzte Telemetrie
 (`dp_report`/`heartbeat`), `ota_status`, Alerts und die Firmware in `FIRMWARE_UPDATES`
@@ -181,8 +185,11 @@ bei jedem Build `tests/` komplett aus. Manuell: `python -m pytest tests/ -q`.
 Handshake mit signiertem `command`/`dp_write` und `dp_read`/`dp_report`; abgewiesener
 Bearer-Token; **OTA end-to-end** (Angebot → HTTP-Download → Hash-Prüfung → `applied`)
 sowie „kein Update bei gleicher Version"; **Log-Pull end-to-end** (Poller,
-JSONL, Dedup, Previous-Boot-Bergung) und **Druck-Historie end-to-end**
-(Backfill, seq-Dedup, Wanduhr-Anker, `?since_i=`-Filter).
+JSONL, Dedup, Previous-Boot-Bergung), **Druck-Historie end-to-end**
+(Backfill, seq-Dedup, Wanduhr-Anker, `?since_i=`-Filter) und **Script-Transfer**
+(`tests/test_script.py`: Chunk-Helfer + CRC-Vektor, Upload/Download/
+Script_Command gegen den Simulator inkl. abgewiesener Chunks, Admin-API
+`/api/script_put|script_get|script_command`).
 
 **`tests/robustness/`** (Arbeitspaket 07.11.26, Aufgabe 4): Protokoll-
 Robustheit gegen Verbindungsabbrueche und Fehlverhalten, mit dem TCP-

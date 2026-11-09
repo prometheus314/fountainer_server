@@ -26,6 +26,7 @@ from typing import Any, Awaitable, Callable, Optional
 from websockets.exceptions import ConnectionClosed
 
 from . import _messages as M
+from . import script_transfer as ST
 from . import auth
 from .devices import Device
 from .envelope import build_message, now_ms
@@ -133,6 +134,59 @@ class DeviceSession:
     async def command(self, command: str, **kw) -> dict:
         body = {"command": command, **kw}
         return await self.request("command", body)
+
+    # ---- Script transfer (firmware DOKU/Scripting.md §10) -------------------
+    async def script_put(self, source, *, save: bool = True,
+                         activate: bool = False) -> dict:
+        """Upload a device script in signed script_put chunks, then persist it
+        with Script_Command 1 (save) and optionally start it with 2
+        (activate). Returns {"size", "crc", "chunks", "staged", "saved",
+        "activated", "dp_result"}; raises ScriptTransferError on a rejected
+        chunk, ValueError for an empty/oversized script."""
+        chunks = ST.make_chunks(source)
+        last: dict = {}
+        for c in chunks:
+            last = await self.request("command", {"command": "script_put", **c})
+            if last.get("status") != "applied":
+                raise ST.ScriptTransferError(
+                    f"chunk {c['seq']}/{c['total']} rejected: {last.get('error')}")
+        out = {"size": chunks[0]["size"], "crc": chunks[0]["crc"], "chunks": len(chunks),
+               "staged": bool(last.get("staged")), "saved": False, "activated": False,
+               "dp_result": None}
+        if save:
+            res = await self.dp_write({"Script_Command": ST.SCRIPT_CMD_SAVE})
+            out["dp_result"] = res
+            if res.get("status") != "applied":
+                raise ST.ScriptTransferError(f"save rejected: {res.get('error')}")
+            out["saved"] = True
+            if activate:
+                res = await self.dp_write({"Script_Command": ST.SCRIPT_CMD_ACTIVATE})
+                out["dp_result"] = res
+                if res.get("status") != "applied":
+                    raise ST.ScriptTransferError(f"activate rejected: {res.get('error')}")
+                out["activated"] = True
+        return out
+
+    async def script_get(self) -> dict:
+        """Download the stored script via script_get chunks. Returns
+        {"size", "crc", "source" (str)}; raises ScriptTransferError when the
+        device has no script or the chunks do not assemble."""
+        first = await self.request("command", {"command": "script_get", "seq": 0})
+        if first.get("status") != "applied":
+            raise ST.ScriptTransferError(f"script_get rejected: {first.get('error')}")
+        parts = [first]
+        for seq in range(1, int(first.get("total", 1))):
+            res = await self.request("command", {"command": "script_get", "seq": seq})
+            if res.get("status") != "applied":
+                raise ST.ScriptTransferError(f"script_get seq {seq} rejected: {res.get('error')}")
+            parts.append(res)
+        body = ST.assemble(parts)
+        return {"size": len(body), "crc": first["crc"],
+                "source": body.decode("utf-8", errors="replace")}
+
+    async def script_command(self, cmd: int) -> dict:
+        """Script_Command 1 save / 2 activate / 3 reset / 4 stop (signed dp_write)."""
+        return await self.dp_write({"Script_Command": int(cmd)})
 
     # Logging pull (Logging_v1.md): read the device's RAM log ring / the
     # previous-boot log; ack releases the previous-boot flash slot.

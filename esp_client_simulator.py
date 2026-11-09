@@ -14,7 +14,8 @@ Speaks the *real* v2.2 protocol against the Linux server:
   -> ota_available/ota_none
   -> (on ota_available) HTTP download + size/crc32/sha256 check + ota_status
   -> cyclic heartbeat & dp_report
-  -> verifies & answers signed command / dp_write / dp_read.
+  -> verifies & answers signed command / dp_write / dp_read,
+     script_put / script_get chunks + Script_Command (in-memory script store).
 
 Uses the same HMAC implementation as the server (fountain_proto.auth) and is
 thereby interoperable with the C client side via a golden test vector.
@@ -78,6 +79,15 @@ class SimulatedDevice:
         self.ota_done = asyncio.Event()
         self.ota_result: dict = {}
 
+        # Script store (firmware scripting component): staged upload from
+        # script_put chunks, stored body after Script_Command 1, state like
+        # Script_State (0 none, 1 stored, 2 active, 3 error, 4 stopped).
+        self._script_rx: Optional[dict] = None     # open chunk transfer
+        self.script_staged: Optional[bytes] = None
+        self.script: Optional[bytes] = None
+        self.script_state = 0
+        self.script_error = ""
+
     # ---- Helpers -----------------------------------------------------------
     def _dp_snapshot(self) -> dict:
         return {
@@ -90,6 +100,10 @@ class SimulatedDevice:
             "Fon_Max_On_Time": 240,
             "Fon_Report_Interval": int(self.report_interval),
             "System_Temperature": 41.5,
+            "Script_State": self.script_state,
+            "Script_Size": len(self.script or b""),
+            "Script_CRC": zlib.crc32(self.script or b"") & 0xFFFFFFFF if self.script else 0,
+            "Script_Error": self.script_error,
         }
 
     async def _send(self, ws, msg: dict) -> None:
@@ -190,6 +204,88 @@ class SimulatedDevice:
         return body
 
     # ---- Control/write messages --------------------------------------------
+    # ---- Script transfer (firmware script_proto.c / script_chunks.c) --------
+    SCRIPT_CHUNK_RAW = 384
+    SCRIPT_MAX_BYTES = 4096
+
+    def _script_put(self, msg: dict) -> dict:
+        """One script_put chunk -> same answers as the firmware assembler."""
+        try:
+            seq, total, size, crc = (int(msg["seq"]), int(msg["total"]),
+                                     int(msg["size"]), int(msg["crc"]))
+            data = base64.b64decode(msg["data"], validate=True)
+        except (KeyError, ValueError, TypeError):
+            self._script_rx = None
+            return {"status": "rejected", "error": "bad_request"}
+        if size > self.SCRIPT_MAX_BYTES:
+            self._script_rx = None
+            return {"status": "rejected", "error": "too_large"}
+        want_total = (size + self.SCRIPT_CHUNK_RAW - 1) // self.SCRIPT_CHUNK_RAW
+        if total == 0 or seq >= total or size == 0 or total != want_total:
+            self._script_rx = None
+            return {"status": "rejected", "error": "bad_request"}
+        rx = self._script_rx
+        if seq == 0:
+            rx = self._script_rx = {"total": total, "size": size, "crc": crc,
+                                    "buf": bytearray(), "next": 0}
+        elif rx is None or (rx["total"], rx["size"], rx["crc"]) != (total, size, crc) \
+                or seq != rx["next"]:
+            if rx is not None and seq + 1 == rx["next"]:        # retry of last chunk
+                return {"status": "applied", "received": len(rx["buf"])}
+            self._script_rx = None
+            return {"status": "rejected", "error": "seq_mismatch"}
+        want = size - seq * self.SCRIPT_CHUNK_RAW if seq + 1 == total else self.SCRIPT_CHUNK_RAW
+        if len(data) != want:
+            self._script_rx = None
+            return {"status": "rejected", "error": "chunk_size"}
+        rx["buf"] += data
+        rx["next"] = seq + 1
+        if rx["next"] < total:
+            return {"status": "applied", "received": len(rx["buf"])}
+        self._script_rx = None
+        if (zlib.crc32(bytes(rx["buf"])) & 0xFFFFFFFF) != crc:
+            return {"status": "rejected", "error": "crc_mismatch"}
+        self.script_staged = bytes(rx["buf"])
+        LOG.info("script_put: %d B in %d Chunks gestaged", size, total)
+        return {"status": "applied", "received": size, "staged": True}
+
+    def _script_get(self, msg: dict) -> dict:
+        if not self.script:
+            return {"status": "rejected", "error": "no_script"}
+        seq = int(msg.get("seq", 0))
+        total = (len(self.script) + self.SCRIPT_CHUNK_RAW - 1) // self.SCRIPT_CHUNK_RAW
+        if seq >= total:
+            return {"status": "rejected", "error": "bad_request"}
+        part = self.script[seq * self.SCRIPT_CHUNK_RAW:(seq + 1) * self.SCRIPT_CHUNK_RAW]
+        return {"status": "applied", "seq": seq, "total": total, "size": len(self.script),
+                "crc": zlib.crc32(self.script) & 0xFFFFFFFF,
+                "data": base64.b64encode(part).decode("ascii")}
+
+    def _script_command(self, cmd: int) -> Optional[str]:
+        """Script_Command 1..4 like scripting.c; returns an error text or None."""
+        if cmd == 1:
+            if self.script_staged is None:
+                self.script_state, self.script_error = 3, "no_upload"
+                return "no_upload"
+            self.script, self.script_staged = self.script_staged, None
+            self.script_state, self.script_error = 1, ""
+        elif cmd == 2:
+            if not self.script:
+                self.script_state, self.script_error = 3, "no_script"
+                return "no_script"
+            if b"tick" not in self.script:
+                self.script_state, self.script_error = 3, "TypeError: no tick() function"
+                return self.script_error
+            self.script_state, self.script_error = 2, ""
+        elif cmd == 3:
+            self.script = self.script_staged = None
+            self.script_state, self.script_error = 0, ""
+        elif cmd == 4:
+            self.script_state = 4 if self.script else 0
+        else:
+            return "invalid_command"
+        return None
+
     async def _handle_command(self, ws, msg: dict) -> None:
         ok = self._verify_s2c(msg)
         reply = {"v": 2, "type": "command_result", "ts": _now_ms(),
@@ -198,6 +294,10 @@ class SimulatedDevice:
                  "status": "applied" if ok else "rejected"}
         if not ok:
             reply["error"] = "auth_failed"
+        elif msg.get("command") == "script_put":
+            reply.update(self._script_put(msg))
+        elif msg.get("command") == "script_get":
+            reply.update(self._script_get(msg))
         else:
             LOG.info("command '%s' angewandt (target_state=%s)",
                      msg.get("command"), msg.get("target_state"))
@@ -209,7 +309,17 @@ class SimulatedDevice:
                  "serial": self.serial, "in_reply_to": msg.get("msg_id"),
                  "status": "applied" if ok else "rejected"}
         if ok:
-            reply["readback"] = msg.get("dp", {})
+            dp = dict(msg.get("dp", {}))
+            script_cmd = dp.pop("Script_Command", None)
+            reply["readback"] = dp
+            if script_cmd is not None:
+                err = self._script_command(int(script_cmd))
+                if err:
+                    reply["status"] = "rejected"
+                    reply["error"] = err
+                    reply.pop("readback", None)
+                else:
+                    reply["script_command"] = int(script_cmd)
             LOG.info("dp_write angewandt: %s", msg.get("dp"))
         else:
             reply["errors"] = {"_msg": "auth_failed"}

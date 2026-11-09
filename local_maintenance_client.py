@@ -70,6 +70,14 @@ async def main() -> int:
     ap.add_argument("--command", metavar="NAME", help="command (Read-only: rejected)")
     ap.add_argument("--history", nargs="?", const=0, type=int, metavar="SINCE_SEQ",
                     help="Druck-Historie lesen (1-Hz-Samples ab SINCE_SEQ)")
+    ap.add_argument("--script-put", metavar="DATEI",
+                    help="JavaScript-Datei in script_put-Chunks uebertragen + speichern")
+    ap.add_argument("--activate", action="store_true",
+                    help="nach --script-put aktivieren (Script_Command 2)")
+    ap.add_argument("--script-get", nargs="?", const="-", metavar="DATEI",
+                    help="gespeichertes Script laden (in DATEI oder auf stdout)")
+    ap.add_argument("--script-command", type=int, choices=(1, 2, 3, 4), metavar="N",
+                    help="Script_Command: 1 speichern, 2 aktivieren, 3 zuruecksetzen, 4 stoppen")
     args = ap.parse_args()
 
     device = DeviceRegistry.from_json(args.registry).get(args.device)
@@ -107,6 +115,22 @@ async def main() -> int:
             if args.command:
                 res = await sess.command(args.command)
                 print("command:", res.get("status"), res.get("error", ""))
+            if args.script_put:
+                src = Path(args.script_put).read_text(encoding="utf-8")
+                res = await sess.script_put(src, activate=args.activate)
+                print(f"script_put: {res['size']} B in {res['chunks']} Chunks, "
+                      f"crc 0x{res['crc']:08x}, saved={res['saved']} activated={res['activated']}")
+            if args.script_command is not None:
+                res = await sess.script_command(args.script_command)
+                print("Script_Command", args.script_command, ":", res.get("status"), res.get("error", ""))
+            if args.script_get is not None:
+                res = await sess.script_get()
+                if args.script_get == "-":
+                    print(f"# script_get: {res['size']} B, crc 0x{res['crc']:08x}")
+                    print(res["source"], end="" if res["source"].endswith("\n") else "\n")
+                else:
+                    Path(args.script_get).write_text(res["source"], encoding="utf-8")
+                    print(f"script_get: {res['size']} B -> {args.script_get}")
             if args.history is not None:
                 rep = await sess.history_read(args.history)
                 samples = rep.get("samples") or []

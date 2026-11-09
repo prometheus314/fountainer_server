@@ -121,6 +121,16 @@
   .res.ok::before { content:"✓ "; } .res.bad::before { content:"✕ "; }
   .res.bad { font-weight:600; }
 
+  /* ---- Script page ---- */
+  textarea.src { width:100%; box-sizing:border-box; min-height:22rem; resize:vertical;
+                 font-family:ui-monospace,monospace; font-size:.8rem; line-height:1.35;
+                 padding:.6rem; border:1px solid var(--line2); border-radius:8px;
+                 background:var(--surface); color:var(--ink); }
+  .scstate { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; font-size:.8rem;
+             color:var(--ink2); margin:.5rem 0 .2rem; }
+  .scstate b { color:var(--ink); }
+  .filepick { font-size:.8rem; color:var(--mut); }
+
   /* ---- Tables (datapoints, firmware) ---- */
   table { width:100%; border-collapse:collapse; font-size:.8rem; }
   th { text-align:left; color:var(--mut); font-weight:500; text-transform:uppercase;
@@ -161,6 +171,7 @@
   <button class="tab" data-page="datapoints">Datapoints</button>
   <button class="tab" data-page="logs">Logs</button>
   <button class="tab" data-page="firmware">Firmware</button>
+  <button class="tab" data-page="script">Script</button>
   <span class="devsel"><label for="devpick">Device</label>
     <select id="devpick"></select></span>
 </div></nav>
@@ -257,6 +268,37 @@
       <div class="res" id="fwres"></div>
     </div>
   </section>
+
+  <!-- ============ SCRIPT ============ -->
+  <section class="page" id="page-script">
+    <div class="card">
+      <h2>Device script (JavaScript, Duktape on the device)</h2>
+      <div class="scstate" id="scstate"></div>
+      <textarea class="src" id="scsrc" spellcheck="false"
+        placeholder="function tick() {  // runs once per second on the device
+  var p = dp.get('Fon_Current_Pressure');
+  if (p < 1.0) log('low pressure ' + p.toFixed(2) + ' bar');
+}"></textarea>
+      <div class="row" style="margin-top:.6rem">
+        <label class="filepick">Load file: <input type="file" id="scfile" accept=".js,text/javascript,text/plain"></label>
+        <span class="meta" id="scsize"></span>
+      </div>
+      <div class="row" style="margin-top:.6rem">
+        <button class="pri" id="scput">Upload &amp; save</button>
+        <button id="scputact">Upload &amp; activate</button>
+        <button id="scget">Download from device</button>
+        <span class="meta">|</span>
+        <button id="scact">Activate</button>
+        <button id="scstop">Stop</button>
+        <button class="danger" id="screset">Reset (delete)</button>
+      </div>
+      <div class="meta" style="margin-top:.5rem">Upload sends the text in signed
+        <code>script_put</code> chunks (384 B each, max 4096 B) and then
+        <code>Script_Command</code> 1 (save) / 2 (activate). The device compiles the
+        script on activate; a load error appears in <code>Script_Error</code> below.</div>
+      <div class="res" id="scres"></div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -332,7 +374,7 @@ const dev = () => DEVICES.find(d=>d.device_id===CUR) || null;
 const devLabel = d => (d.serial || "").toUpperCase() || d.device_id;
 
 /* ================= tabs (menu) ================= */
-const PAGES = ["dashboard","control","datapoints","logs","firmware"];
+const PAGES = ["dashboard","control","datapoints","logs","firmware","script"];
 function showPage(name){
   if (!PAGES.includes(name)) name = "dashboard";
   document.querySelectorAll(".tab").forEach(t =>
@@ -542,7 +584,7 @@ const logFmt = r => {
 };
 
 /* ================= datapoint table ================= */
-const DP_GROUPS = ["Device_","System_","Ambient_","Fon_","Network_","Backup_"];
+const DP_GROUPS = ["Device_","System_","Ambient_","Fon_","Network_","Backup_","Script_","Web_"];
 const grpOf = k => { const i = DP_GROUPS.findIndex(p=>k.startsWith(p)); return i<0 ? DP_GROUPS.length : i; };
 function dpKeysStable(dp){
   const metaKeys = Object.keys(DP_META);
@@ -666,8 +708,58 @@ function updateDurState(){
   }
 }
 function setControlsEnabled(on){
-  document.querySelectorAll("#page-control button, #page-firmware button")
+  document.querySelectorAll("#page-control button, #page-firmware button, #page-script button")
     .forEach(b=>b.disabled=!on);
+}
+
+/* ================= script page wiring ================= */
+const SC_STATE = ["none","stored","active","error","stopped"];
+function renderScriptState(){
+  const d = dev(); const el = document.getElementById("scstate");
+  if (!d){ el.innerHTML = "<span class='meta'>— no device —</span>"; return; }
+  const dp = d.dp || {};
+  const st = dp.Script_State;
+  const parts = [
+    `State <b>${st===undefined ? "n.a." : (SC_STATE[st]||st)}</b>`,
+    `Size <b>${dp.Script_Size!==undefined ? dp.Script_Size+" B" : "n.a."}</b>`,
+    `CRC <b>${typeof dp.Script_CRC==="number" ? "0x"+dp.Script_CRC.toString(16).padStart(8,"0") : "n.a."}</b>`];
+  if (st===2) parts.push(`Ticks <b>${dp.Script_Tick_Count ?? "–"}</b>`,
+                         `max <b>${dp.Script_Tick_Max_Ms ?? "–"} ms</b>`,
+                         `Arena free <b>${dp.Script_Mem_Free ?? "–"} B</b>`);
+  if (dp.Script_Error) parts.push(`Error <b>${dp.Script_Error}</b>`);
+  if (dp.Script_Autostart!==undefined) parts.push(`Autostart <b>${dp.Script_Autostart ? "on":"off"}</b>`);
+  el.innerHTML = parts.join(" ");
+}
+function scUpdateSize(){
+  const n = new TextEncoder().encode(document.getElementById("scsrc").value).length;
+  const el = document.getElementById("scsize");
+  el.textContent = `${n} / 4096 bytes` + (n>4096 ? " — too large" : "");
+  el.style.color = n>4096 ? "#b42318" : "";
+}
+function buildScriptControls(){
+  const res = document.getElementById("scres");
+  const src = () => document.getElementById("scsrc").value;
+  document.getElementById("scsrc").addEventListener("input", scUpdateSize);
+  document.getElementById("scfile").onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    f.text().then(t => { document.getElementById("scsrc").value = t; scUpdateSize(); });
+  };
+  const put = (b, activate) => pressBtn(b, () => api("/api/script_put",
+      {device_id:CUR, script:src(), activate})).then(r=>{ if(r){ showRes(res,r); refresh(); } });
+  document.getElementById("scput").onclick    = e => put(e.currentTarget, false);
+  document.getElementById("scputact").onclick = e => put(e.currentTarget, true);
+  document.getElementById("scget").onclick = e => pressBtn(e.currentTarget, () => api("/api/script_get",
+      {device_id:CUR})).then(r=>{ if(!r) return;
+        if (r.status===200 && r.data.ok){ document.getElementById("scsrc").value = r.data.result.source; scUpdateSize();
+          res.className="res ok"; res.textContent=`downloaded ${r.data.result.size} B, crc 0x${r.data.result.crc.toString(16)}`; }
+        else showRes(res, r); });
+  const cmd = (b, n) => pressBtn(b, () => api("/api/script_command",
+      {device_id:CUR, command:n})).then(r=>{ if(r){ showRes(res,r); refresh(); } });
+  document.getElementById("scact").onclick  = e => cmd(e.currentTarget, 2);
+  document.getElementById("scstop").onclick = e => cmd(e.currentTarget, 4);
+  document.getElementById("screset").onclick = e => {
+    if (confirm("Stop the script and delete it from the device?")) cmd(e.currentTarget, 3); };
+  scUpdateSize();
 }
 
 /* ================= device selection + refresh loop ================= */
@@ -697,7 +789,7 @@ function renderDevCards(){
 function renderAll(){
   const d = dev();
   renderDevCards();
-  renderTiles(); renderDpTable(); updateDurState();
+  renderTiles(); renderDpTable(); updateDurState(); renderScriptState();
   document.getElementById("dashevents").innerHTML = feed((d?.events||[]).slice(-8), evFmt);
   document.getElementById("srvevents").innerHTML = feed(d?.events, evFmt);
   document.getElementById("devlog").innerHTML = feed(d?.logs, logFmt);
@@ -735,7 +827,7 @@ async function refresh(){
   } finally { busy=false; }
 }
 
-loadMeta().then(()=>{ buildControls(); refresh().then(pollHistory); });
+loadMeta().then(()=>{ buildControls(); buildScriptControls(); refresh().then(pollHistory); });
 setInterval(refresh, 3000);
 setInterval(pollHistory, 3000);
 showPage(location.hash.replace("#","") || "dashboard");

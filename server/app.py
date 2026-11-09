@@ -538,6 +538,20 @@ class FountainAppServer:
     async def dp_write(self, device_id: str, dp: dict) -> dict:
         return await self.srv.dp_write(device_id, dp)
 
+    # Script transfer (firmware DOKU/Scripting.md §10): chunked upload via
+    # signed script_put commands + Script_Command save/activate; download.
+    async def script_put(self, device_id: str, source, *, activate: bool = False) -> dict:
+        res = await self.srv.script_put(device_id, source, save=True, activate=activate)
+        self.event(device_id, f"script_put {res['size']} B in {res['chunks']} chunks"
+                   + (" → activated" if res["activated"] else " → saved"), "ok")
+        return res
+
+    async def script_get(self, device_id: str) -> dict:
+        return await self.srv.script_get(device_id)
+
+    async def script_command(self, device_id: str, cmd: int) -> dict:
+        return await self.srv.script_command(device_id, cmd)
+
     async def dp_read(self, device_id: str, names: list[str]) -> dict:
         res = await self.srv.dp_read(device_id, names)
         # Keep the shadows fresh: merge every read result (incl. timestamps).
