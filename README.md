@@ -1,5 +1,7 @@
 # Fountainer Server
 
+> AI-assisted project: code, tests and documentation were developed with the help of AI tools.
+
 [![CI](https://github.com/prometheus314/fountainer_server/actions/workflows/ci.yml/badge.svg)](https://github.com/prometheus314/fountainer_server/actions/workflows/ci.yml)
 
 Server-side implementation of the Fountainer WebSocket protocol v2.2 in Python
