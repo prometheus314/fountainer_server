@@ -24,7 +24,7 @@ timeout 15 docker info >/dev/null 2>&1 \
 for f in server/server.crt.pem server/server.key.pem root/certs/ca.crt.pem; do
     [ -f "$CA_DIR/$f" ] || fail "PKI incomplete: $CA_DIR/$f is missing."
 done
-[ -f devices.json ] || fail "devices.json is missing (device registry)."
+[ -f devices.json ] || fail "devices.json is missing (device registry); copy devices.example.json and adapt it."
 grep -q '^TLS_KEY_PASSWORD=' .env 2>/dev/null \
     || fail ".env is missing or has no TLS_KEY_PASSWORD (passphrase of the server key)."
 

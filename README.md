@@ -40,7 +40,8 @@ python esp_client_simulator.py --uri ws://127.0.0.1:8443/ws   # second terminal:
 bash build.sh --no-docker                  # venv + all tests (without --no-docker also the Docker image)
 ```
 
-The server reads the devices from `devices.json` (format and simulator entry:
+The server reads the devices from `devices.json` (git-ignored; template
+`devices.example.json`, format and simulator entry:
 [docs/INSTALL.md](docs/INSTALL.md), [docs/TESTS.md](docs/TESTS.md)). Operation
 with TLS/mTLS via Docker: see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
