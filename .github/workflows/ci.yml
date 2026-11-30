@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
+#
+# Runs the complete test suite (unit, integration and robustness tests; no
+# real device, no production server) and builds the Docker image.
+name: CI
+
+on:
+  push:
+    branches: [main, feature/javascript]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest-timeout
+      - name: Tests
+        run: python -m pytest -q -rxX -p no:cacheprovider
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t fountainer_server:ci .
+
+  scripts:
+    name: Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax
+        run: bash -n build.sh start.sh stop.sh
+      - name: Python syntax
+        run: python3 -m compileall -q fountain_proto server tests run_server.py esp_client_simulator.py local_maintenance_client.py
+      - name: JSON files
+        run: |
+          for f in devices.json server/static/*.json; do
+              python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"
+          done
