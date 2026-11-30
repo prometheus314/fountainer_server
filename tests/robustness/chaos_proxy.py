@@ -1,24 +1,19 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""ChaosProxy — asyncio-TCP-Proxy zwischen Geraet(-Simulator) und Server.
+"""ChaosProxy - asyncio TCP proxy between device (simulator) and server.
 
-Simuliert die Funkstrecke eines Fountainers deterministisch (Seed):
-  * Latenz + Jitter je Richtung
-  * Bandbreitendrosselung (Bytes/s, Token-Bucket)
-  * Paket-Teilung (Chunking in n-Byte-Stuecke)
-  * harte Trennung: sofort, nach n Bytes einer Richtung, nach t Sekunden
-  * Blackhole: Verbindung offen halten, Daten zurueckhalten und nach dem
-    Funkloch in Reihenfolge nachliefern (TCP-Retransmit-Verhalten)
-  * Flapping: alle t Sekunden alle Verbindungen trennen
+Simulates the radio link of a Fountainer deterministically (seed):
+  * latency + jitter per direction
+  * bandwidth throttling (bytes/s, token bucket)
+  * packet splitting (chunking into n-byte pieces)
+  * hard disconnect: immediately, after n bytes in one direction, after t seconds
+  * blackhole: keep the connection open, hold data back and deliver it in
+    order after the outage (TCP retransmit behaviour)
+  * flapping: disconnect all connections every t seconds
 
-Alle Parameter sind zur Laufzeit per set() aenderbar und wirken auf
-bestehende UND neue Verbindungen. stats zaehlt Verbindungen und Bytes.
+All parameters can be changed at runtime via set() and affect existing AND
+new connections. stats counts connections and bytes.
 
     proxy = ChaosProxy("127.0.0.1", server_port)
     await proxy.start()
@@ -66,17 +61,17 @@ class ChaosProxy:
         self._server: Optional[asyncio.AbstractServer] = None
         self._conns: list[_Conn] = []
         self._flap_task: Optional[asyncio.Task] = None
-        # Stoerparameter (0/None = aus)
+        # Fault parameters (0/None = off)
         self.latency_s = 0.0
         self.jitter_s = 0.0
-        self.bandwidth_bps = 0            # 0 = unbegrenzt
-        self.chunk = 0                    # 0 = unveraendert
-        self.blackhole = False            # True = beide, "c2s"/"s2c" = eine Richtung
+        self.bandwidth_bps = 0            # 0 = unlimited
+        self.chunk = 0                    # 0 = unchanged
+        self.blackhole = False            # True = both, "c2s"/"s2c" = one direction
         self.cut_after_bytes = {"c2s": 0, "s2c": 0}
         self.cut_after_s = 0.0
         self._accept = True
 
-    # ---- Lebenszyklus ----------------------------------------------------
+    # ---- Lifecycle -------------------------------------------------------
     async def start(self) -> "ChaosProxy":
         self._server = await asyncio.start_server(self._on_client, self.listen_host,
                                                   self.listen_port)
@@ -98,7 +93,7 @@ class ChaosProxy:
             self._server = None
         await asyncio.sleep(0)
 
-    # ---- Steuerung ---------------------------------------------------------
+    # ---- Control -----------------------------------------------------------
     def set(self, *, latency_s=None, jitter_s=None, bandwidth_bps=None, chunk=None,
             blackhole=None, cut_after_s=None, accept=None) -> None:
         if latency_s is not None: self.latency_s = latency_s
@@ -110,16 +105,16 @@ class ChaosProxy:
         if accept is not None: self._accept = accept
 
     def cut_after(self, direction: str, nbytes: int) -> None:
-        """Naechste Verbindung nach nbytes in Richtung 'c2s'/'s2c' trennen."""
+        """Cut the next connection after nbytes in direction 'c2s'/'s2c'."""
         self.cut_after_bytes[direction] = nbytes
 
     def cut_all(self) -> None:
-        """Alle aktiven Verbindungen sofort hart trennen (TCP RST-aehnlich)."""
+        """Hard-cut all active connections immediately (TCP RST-like)."""
         for c in list(self._conns):
             self._close(c)
 
     def flap(self, interval_s: float) -> None:
-        """Alle interval_s Sekunden alle Verbindungen trennen (0 = aus)."""
+        """Cut all connections every interval_s seconds (0 = off)."""
         if self._flap_task:
             self._flap_task.cancel()
             self._flap_task = None
@@ -131,7 +126,7 @@ class ChaosProxy:
             await asyncio.sleep(interval_s)
             self.cut_all()
 
-    # ---- Intern --------------------------------------------------------------
+    # ---- Internal ------------------------------------------------------------
     def _close(self, c: _Conn) -> None:
         if c.closed:
             return
@@ -179,11 +174,11 @@ class ChaosProxy:
                 data = await reader.read(4096)
                 if not data:
                     break
-                # Funkloch: wie bei einem WLAN-Ausfall haelt TCP die Daten
-                # zurueck und liefert sie nach Rueckkehr des Links in Reihenfolge
-                # nach (Retransmit). Frames zu VERWERFEN waere unrealistisch:
-                # permessage-deflate (Context-Takeover) desynchronisiert dann
-                # und der Empfaenger beendet mit 1002.
+                # Outage: as with a Wi-Fi dropout, TCP holds the data back and
+                # delivers it in order once the link returns (retransmit).
+                # DROPPING frames would be unrealistic: permessage-deflate
+                # (context takeover) then desynchronises and the receiver
+                # closes with 1002.
                 while (self.blackhole is True or self.blackhole == direction) and not c.closed:
                     await asyncio.sleep(0.05)
                 if c.closed:

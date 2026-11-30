@@ -1,19 +1,22 @@
 # FIRMWARE_UPDATES
 
-Ablageort der OTA-Firmware-Images für den Fountain-Server.
+Storage location of the OTA firmware images for the Fountainer server.
 
-* Dateien als `*.bin` ablegen; die Version wird aus dem Dateinamen gelesen
-  (erste dotted-Version), z.B. `fountain-2.1.0.bin`, `firmware-2.1.0.bin`,
-  `esp32-2.1.0.bin` oder `2.1.0.bin`.
-* Der Server wählt automatisch das **neuste** Image (semantischer Vergleich) und
-  bietet es einem Gerät an, dessen `current_version` älter ist (`ota_check`).
-* Für jedes Image berechnet der Server `size`, `crc32` und `sha256` und sendet
-  sie **signiert** (`ota_available`, scope=control) — damit sind die Prüfdaten
-  server-attestiert (Addendum Abschnitt H).
-* Das Binary wird per HTTP unter `http://<PUBLIC_HOST>:<PUBLIC_PORT>/<datei>.bin`
-  ausgeliefert.
+* Put files here as `*.bin`; the version is read from the file name
+  (first dotted version), e.g. `fountain-2.1.0.bin`, `firmware-2.1.0.bin`,
+  `esp32-2.1.0.bin` or `2.1.0.bin`.
+* The server automatically picks the **newest** image (semantic comparison) and
+  offers it to a device whose `current_version` is older (`ota_check`).
+  Devices with `"ota_hold": true` in `devices.json` receive no offer.
+* For each image the server computes `size`, `crc32` and `sha256` and sends
+  them **signed** (`ota_available`, scope=control) — so the check data is
+  server-attested.
+* The binary is served at `https://<FOUNTAIN_PUBLIC_HOST>:<FOUNTAIN_PUBLIC_PORT>/<file>.bin`
+  (`http://` without TLS configuration).
+* The folder is rescanned on every `ota_check`; no restart is needed.
+  `*.bin` files are git-ignored and not part of the Docker image (volume).
 
-Beispiel:
+Example:
 
 ```bash
 cp build/fountain-2.1.0.bin FIRMWARE_UPDATES/

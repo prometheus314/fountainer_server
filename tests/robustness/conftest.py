@@ -1,23 +1,18 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""Fixtures der Robustheitstests (Arbeitspaket 07.11.26, Aufgabe 4).
+"""Fixtures of the robustness tests.
 
-  app       FountainAppServer auf freien Ports (WS + Firmware-HTTP), ohne
-            Admin-Web, mit kurzen Poll-Intervallen; Watchdog-Konstanten
-            und Handshake-Timeout per Monkeypatch verkuerzt.
-  fwdir     FIRMWARE_UPDATES mit einem Dummy-Image firmware-2.0.0.bin (256 KiB)
-  proxy     ChaosProxy vor dem WS-Port des Servers
-  make_dev  Factory fuer FaultyDevice (ueber den Proxy, wenn gewuenscht)
+  app       FountainAppServer on free ports (WS + firmware HTTP), without
+            admin web, with short poll intervals; watchdog constants and
+            handshake timeout shortened via monkeypatch.
+  fwdir     FIRMWARE_UPDATES with a dummy image firmware-2.0.0.bin (256 KiB)
+  proxy     ChaosProxy in front of the server's WS port
+  make_dev  factory for FaultyDevice (via the proxy, if desired)
 
-Jeder Test laeuft in einem eigenen Event-Loop (asyncio.run in der Testfunktion
-oder ueber run_async), damit haengende Tasks nicht in den naechsten Test
-bluten. pytest-timeout begrenzt jeden Test (pytest.ini / Marker).
+Every test runs in its own event loop (asyncio.run in the test function or
+via run_async) so that hanging tasks do not bleed into the next test.
+pytest-timeout limits every test (pytest.ini / marker).
 """
 from __future__ import annotations
 
@@ -41,7 +36,7 @@ import fountain_proto.session as fpsess  # noqa: E402
 import server.app as sapp  # noqa: E402
 from server import FountainAppServer  # noqa: E402
 
-DID = "esp32-441bf6cef784"            # Devkit-Id (kein Produktionsgeraet)
+DID = "esp32-441bf6cef784"            # devkit id (not a production device)
 SERIAL = "FNT-000002"
 TOKEN = "robustness-token"
 KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
@@ -60,7 +55,7 @@ def device_ids(n: int) -> list[str]:
 
 
 async def wait_for(cond, timeout: float = 5.0, step: float = 0.02, what: str = "condition"):
-    """Polling-Wait fuer ein Praedikat (sync oder async)."""
+    """Polling wait for a predicate (sync or async)."""
     loop = asyncio.get_event_loop()
     deadline = loop.time() + timeout
     while True:
@@ -75,15 +70,15 @@ async def wait_for(cond, timeout: float = 5.0, step: float = 0.02, what: str = "
 
 
 def run_async(coro, timeout: float = 60.0):
-    """Jeden Test in einem frischen Loop fahren, mit hartem Gesamt-Timeout."""
+    """Run every test in a fresh loop, with a hard overall timeout."""
     async def _wrapped():
         return await asyncio.wait_for(coro, timeout)
     return asyncio.run(_wrapped())
 
 
 class Testbed:
-    __test__ = False          # pytest: keine Test-Klasse
-    """Server + Firmware-Verzeichnis + optional ChaosProxy fuer einen Test."""
+    __test__ = False          # pytest: not a test class
+    """Server + firmware directory + optional ChaosProxy for one test."""
 
     def __init__(self, *, n_devices: int = 1, fw_image: bool = False,
                  fw_size: int = 256 * 1024, with_proxy: bool = False,
@@ -112,9 +107,9 @@ class Testbed:
         from robustness.chaos_proxy import ChaosProxy
         self._saved = {"hb": fpsrv.HEARTBEAT_TIMEOUT_MS, "wd": fpsrv.WATCHDOG_INTERVAL_S,
                        "hs": fpsess.DeviceSession.HANDSHAKE_TIMEOUT_S, "slow": sapp.IDLE_TIMEOUT_SLOW_MS}
-        # Der Simulator meldet keine System_Power_Mode/Net_Link_State-Punkte ->
-        # die App faellt auf das "langsame" Fenster zurueck; fuer die Tests
-        # beide Fenster gleich kurz setzen.
+        # The simulator reports no System_Power_Mode/Net_Link_State points ->
+        # the app falls back to the "slow" window; for the tests set both
+        # windows equally short.
         fpsrv.HEARTBEAT_TIMEOUT_MS = self.heartbeat_timeout_ms
         sapp.IDLE_TIMEOUT_SLOW_MS = self.heartbeat_timeout_ms
         fpsrv.WATCHDOG_INTERVAL_S = self.watchdog_interval_s
@@ -150,7 +145,7 @@ class Testbed:
         fpsess.DeviceSession.HANDSHAKE_TIMEOUT_S = self._saved["hs"]
         sapp.IDLE_TIMEOUT_SLOW_MS = self._saved["slow"]
         self._tmp.cleanup()
-        # Restliche Tasks (Poller/Close-Tasks) sauber beenden.
+        # Cleanly end the remaining tasks (poller/close tasks).
         if not self.cancel_pending:
             return
         pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]

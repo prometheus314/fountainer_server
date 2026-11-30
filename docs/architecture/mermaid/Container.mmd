@@ -1,0 +1,44 @@
+graph LR
+  linkStyle default fill:#ffffff
+
+  subgraph diagram ["Container View: Fountainer Server"]
+    style diagram fill:#ffffff,stroke:#ffffff
+
+    1["<div style='font-weight: bold'>Administrator</div><div style='font-size: 70%; margin-top: 0px'>[Person]</div><div style='font-size: 80%; margin-top:10px'>Operates and monitors the<br />devices through the admin web<br />UI.</div>"]
+    style 1 fill:#08427b,stroke:#052e56,color:#ffffff
+    3["<div style='font-weight: bold'>Fountainer device</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>ESP32-S3 pump controller<br />(firmware in the sister<br />repo).</div>"]
+    style 3 fill:#6b6b6b,stroke:#4a4a4a,color:#ffffff
+
+    subgraph 5 ["Fountainer Server"]
+      style 5 fill:#ffffff,stroke:#0b4884,color:#0b4884
+
+      17["<div style='font-weight: bold'>HTTPS firmware server</div><div style='font-size: 70%; margin-top: 0px'>[Container: Python, http.server]</div><div style='font-size: 80%; margin-top:10px'>server.http_firmware: serves<br />the *.bin files for the OTA<br />download (optional TLS/mTLS).</div>"]
+      style 17 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      19["<div style='font-weight: bold'>Admin web</div><div style='font-size: 70%; margin-top: 0px'>[Container: Python, aiohttp]</div><div style='font-size: 80%; margin-top:10px'>server.web: login, dashboard,<br />REST API for the RPC buttons<br />(/api/...).</div>"]
+      style 19 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      21[("<div style='font-weight: bold'>devices.json</div><div style='font-size: 70%; margin-top: 0px'>[Container: JSON file]</div><div style='font-size: 80%; margin-top:10px'>Device registry (bearer<br />token, HMAC keys per kid).</div>")]
+      style 21 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      22[("<div style='font-weight: bold'>DEVICE_LOGS</div><div style='font-size: 70%; margin-top: 0px'>[Container: Directory]</div><div style='font-size: 80%; margin-top:10px'>Pulled device logs, JSONL per<br />device_id/boot_id.</div>")]
+      style 22 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      23[("<div style='font-weight: bold'>FIRMWARE_UPDATES</div><div style='font-size: 70%; margin-top: 0px'>[Container: Directory]</div><div style='font-size: 80%; margin-top:10px'>OTA images (*.bin), version<br />in the file name.</div>")]
+      style 23 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      6["<div style='font-weight: bold'>Docker container</div><div style='font-size: 70%; margin-top: 0px'>[Container: Docker]</div><div style='font-size: 80%; margin-top:10px'>Runtime environment<br />(docker-compose.yml, image<br />python:3.12-slim); starts<br />run_server.py.</div>"]
+      style 6 fill:#999999,stroke:#6b6b6b,color:#ffffff
+      7["<div style='font-weight: bold'>WSS device server</div><div style='font-size: 70%; margin-top: 0px'>[Container: Python, websockets 12]</div><div style='font-size: 80%; margin-top:10px'>server.app + fountain_proto:<br />handshake, HMAC auth<br />(scope=control), dispatch,<br />log/history pollers.</div>"]
+      style 7 fill:#438dd5,stroke:#2e6295,color:#ffffff
+    end
+
+    1-. "<div>Uses</div><div style='font-size: 70%'>[HTTP :8010]</div>" .->19
+    3-. "<div>hello/ota_check/dp_report/log_batch<br />...</div><div style='font-size: 70%'>[WSS :8443 (mTLS + HMAC)]</div>" .->7
+    3-. "<div>Downloads firmware image</div><div style='font-size: 70%'>[HTTPS :8080 (mTLS)]</div>" .->17
+    19-. "<div>Calls control API (command,<br />dp_write, dp_read, script_*)</div><div style='font-size: 70%'>[in-process]</div>" .->7
+    7-. "<div>Reads at startup</div><div style='font-size: 70%'></div>" .->21
+    7-. "<div>Writes device logs</div><div style='font-size: 70%'></div>" .->22
+    7-. "<div>Reads images, computes<br />checksums</div><div style='font-size: 70%'></div>" .->23
+    17-. "<div>Reads *.bin</div><div style='font-size: 70%'></div>" .->23
+    6-. "<div>Starts</div><div style='font-size: 70%'></div>" .->7
+    6-. "<div>Starts</div><div style='font-size: 70%'></div>" .->17
+    6-. "<div>Starts</div><div style='font-size: 70%'></div>" .->19
+    7-. "<div>Starts download server</div><div style='font-size: 70%'></div>" .->17
+
+  end

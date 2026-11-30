@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 #
-# Fountainer Server: Umgebung + ALLE Tests bei jedem Build (Arbeitspaket
-# 07.11.26, Aufgabe 4).
+# Fountainer Server: environment + ALL tests on every build.
 #
-#   ./build.sh            venv anlegen/aktualisieren, pytest (tests/ inkl.
-#                         tests/robustness/), Docker-Image bauen (wenn docker da)
-#   ./build.sh --no-docker   ohne Docker-Image
-#   ./build.sh --no-tests    nur venv + Docker
-#   ./build.sh -k S7         pytest-Ausdruck durchreichen (hier: nur S7-Tests)
+#   bash build.sh            create/update venv, pytest (tests/ incl.
+#                         tests/robustness/), build Docker image (if docker exists)
+#   bash build.sh --no-docker   without Docker image
+#   bash build.sh --no-tests    venv + Docker only
+#   bash build.sh -k S7         pass a pytest expression through (here: S7 tests only)
 #
-# venv liegt AUSSERHALB des Repos (SHARE ist noexec):
+# The venv lives OUTSIDE the repo (the repo may be on a noexec file system):
 #   ${FOUNTAINER_BUILD_DIR:-~/.cache/fountainer_build}/server_venv
-# mit requirements.txt (websockets==12.0, aiohttp, pytest) + pytest-timeout.
-# Die Robustheitstests dokumentieren bekannte Schwachstellen als
-# xfail(strict=True) -> der Build bleibt gruen, die Liste steht im Report
-# und in tests/robustness/FINDINGS.md. Wird eine Schwachstelle behoben,
-# schlaegt der strikte xfail an und erinnert daran, den Marker zu entfernen.
-# Nichts hier verbindet sich mit einem echten Geraet oder mit pi002.
+# with requirements.txt (websockets==12.0, aiohttp, pytest) + pytest-timeout.
+# The robustness tests document known weaknesses as xfail(strict=True) -> the
+# build stays green, the list is in the report and in
+# tests/robustness/FINDINGS.md. Once a weakness is fixed, the strict xfail
+# fails and reminds you to remove the marker.
+# Nothing here connects to a real device or to a production server.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -27,13 +27,13 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --no-tests)  RUN_TESTS=0 ;;
         --no-docker) RUN_DOCKER=0 ;;
-        -h|--help)   sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)   sed -n '5,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)           PYTEST_ARGS+=("$1") ;;
     esac
     shift
 done
 
-echo "==> [1] Python-Umgebung ($VENV)"
+echo "==> [1] Python environment ($VENV)"
 if [ ! -x "$VENV/bin/python" ]; then
     python3 -m venv "$VENV"
 fi
@@ -42,7 +42,7 @@ fi
 import websockets, pytest, aiohttp, sys
 print(f"    python {sys.version.split()[0]}, websockets {websockets.__version__}, "
       f"pytest {pytest.__version__}, aiohttp {aiohttp.__version__}")
-assert websockets.__version__.startswith("12."), "websockets 12 erwartet (requirements.txt)"
+assert websockets.__version__.startswith("12."), "websockets 12 expected (requirements.txt)"
 PY
 
 if [ "$RUN_TESTS" = 1 ]; then
@@ -52,11 +52,11 @@ fi
 
 if [ "$RUN_DOCKER" = 1 ]; then
     if command -v docker >/dev/null && timeout 10 docker info >/dev/null 2>&1; then
-        echo "==> [3] Docker-Image fountainer_server:build"
+        echo "==> [3] Docker image fountainer_server:build"
         docker build -q -t fountainer_server:build . >/dev/null
         echo "    OK: docker image fountainer_server:build"
     else
-        echo "==> [3] Docker nicht verfuegbar — Image uebersprungen"
+        echo "==> [3] Docker not available — image skipped"
     fi
 fi
-echo "==> FERTIG."
+echo "==> DONE."

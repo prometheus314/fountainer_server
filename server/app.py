@@ -1,10 +1,5 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """FountainAppServer — application layer on top of the fountain_proto framework.
 
@@ -67,8 +62,8 @@ class FountainAppServer:
         self.device_log_dir = Path(device_log_dir)
         self.log_poll_fast_s = log_poll_fast_s   # boot phase (first 60 s)
         self.log_poll_slow_s = log_poll_slow_s   # matches the LOW-power grid
-        # Druck-Historie: Abrufintervall MUSS deutlich unter dem Ring-Horizont
-        # des Geraets bleiben (100 Samples @ 1 Hz = 100 s) — 30 s = 3x Marge.
+        # Pressure history: the poll interval MUST stay well below the device's
+        # ring horizon (100 samples @ 1 Hz = 100 s) — 30 s = 3x margin.
         self.history_poll_s = history_poll_s
         self.firmware = FirmwareStore(firmware_dir)
         self.srv = FountainServer(registry, ssl_context=ssl_context,
@@ -145,8 +140,8 @@ class FountainAppServer:
     def _dp_merge(self, device_id: str, dp: dict) -> None:
         """Merge received datapoints into the shadow + stamp per-key receive
         times (the UI shows 'updated X s ago' per datapoint)."""
-        if not isinstance(dp, dict):      # S-07b: dp als Liste/Zahl -> ignorieren
-            LOG.warning("dp_merge %s: dp ist %s, erwartet Objekt — verworfen",
+        if not isinstance(dp, dict):      # S-07b: dp as list/number -> ignore
+            LOG.warning("dp_merge %s: dp is %s, expected object — discarded",
                         device_id, type(dp).__name__)
             return
         st = self._state(device_id)
@@ -169,13 +164,13 @@ class FountainAppServer:
         st["dp_ts"] = {}
         st["config"] = {}
         self.event(session.device_id, f"connected & authenticated (kid={session.kid})", "ok")
-        # S-01b: ein "downloading" aus der ALTEN Verbindung ist mit dem
-        # Reconnect Geschichte — sonst pausieren Log-/Historien-Poller fuer
-        # immer. Laeuft der Download wirklich noch bzw. startet er neu, meldet
-        # das Geraet in dieser Session erneut ota_status=downloading.
+        # S-01b: a "downloading" from the OLD connection is history once the
+        # device reconnects — otherwise the log/history pollers pause forever.
+        # If the download is really still running or restarts, the device
+        # reports ota_status=downloading again in this session.
         ota = st.get("ota_status")
         if isinstance(ota, dict) and ota.get("state") == "downloading":
-            LOG.warning("device %s: ota_status 'downloading' der vorigen Verbindung verworfen",
+            LOG.warning("device %s: ota_status 'downloading' of the previous connection discarded",
                         session.device_id)
             self.event(session.device_id,
                        f"OTA {ota.get('target_version')}: download status of previous "
@@ -209,8 +204,8 @@ class FountainAppServer:
                     LOG.info("config snapshot %s: %d datapoints",
                              session.device_id, len(dp))
             except Exception as exc:  # noqa: BLE001 — device may drop mid-read
-                # %r statt %s: eine leere TimeoutError ergab "failed: " ohne
-                # jede Diagnose — jetzt ist mindestens der Exception-Typ da.
+                # %r instead of %s: an empty TimeoutError gave "failed: " with
+                # no diagnosis at all — now at least the exception type shows.
                 LOG.warning("config snapshot %s failed: %r", session.device_id, exc)
         asyncio.create_task(_fetch_config())
         asyncio.create_task(self._poll_logs(session))
@@ -221,13 +216,13 @@ class FountainAppServer:
         self.event(session.device_id, "connection closed (offline)", "warn")
 
     def _session_current(self, session) -> bool:
-        """Poller-Lebensbedingung: Geraet online UND diese Session ist noch die
-        aktuelle (nach einem Reconnect laufen die alten Poller sonst gegen
-        die neue Verbindung weiter)."""
+        """Poller liveness condition: device online AND this session is still
+        the current one (otherwise the old pollers keep running against the
+        new connection after a reconnect)."""
         return bool(self._state(session.device_id).get("online")) and \
             self.srv.sessions.get(session.device_id) is session
 
-    # ---- Device-log pull (Logging_v1.md, work package 3) --------------------
+    # ---- Device-log pull (Logging_v1.md) ------------------------------------
     def _log_store(self, device_id: str, boot_id: int, records: list[dict]) -> None:
         """Append records persistently (JSONL per device+boot) and mirror the
         last 200 into the UI shadow."""
@@ -236,9 +231,9 @@ class FountainAppServer:
         d = self.device_log_dir / device_id
         d.mkdir(parents=True, exist_ok=True)
         path = d / f"{boot_id}.jsonl"
-        # S-02b: Dedup je (boot_id, seq) — auch ueber einen Server-Neustart
-        # hinweg (Cursor nur im RAM): die hoechste bereits gespeicherte seq
-        # wird einmal pro Boot aus der Datei gelesen, danach mitgefuehrt.
+        # S-02b: dedup per (boot_id, seq) — also across a server restart
+        # (cursor lives in RAM only): the highest seq already stored is read
+        # from the file once per boot and tracked from then on.
         stored = self._state(device_id).setdefault("log_stored_max", {})
         if boot_id not in stored:
             stored[boot_id] = self._jsonl_max_seq(path)
@@ -254,7 +249,7 @@ class FountainAppServer:
             if seq > stored[boot_id]:
                 stored[boot_id] = seq
         if len(fresh) < len(records):
-            LOG.info("log store %s/%s: %d bereits gespeicherte Records uebersprungen",
+            LOG.info("log store %s/%s: %d already stored records skipped",
                      device_id, boot_id, len(records) - len(fresh))
         if not fresh:
             return
@@ -278,7 +273,7 @@ class FountainAppServer:
 
     @staticmethod
     def _jsonl_max_seq(path: Path) -> int:
-        """Hoechste Record-seq ("s") einer vorhandenen JSONL-Datei, 0 wenn leer."""
+        """Highest record seq ("s") of an existing JSONL file, 0 if empty."""
         if not path.exists():
             return 0
         top = 0
@@ -299,25 +294,25 @@ class FountainAppServer:
         while a backlog is being drained. Ends with the connection."""
         device_id = session.device_id
         st = self._state(device_id)
-        # S-02b: Cursor lebt im Device-State und ueberlebt Reconnects; ein
-        # boot_id-Wechsel setzt ihn zurueck (RAM-Ring startet neu bei seq 1).
+        # S-02b: the cursor lives in the device state and survives reconnects;
+        # a boot_id change resets it (RAM ring restarts at seq 1).
         last_seq, boot_id = int(st.get("log_seq", 0)), st.get("log_boot")
         started = time.monotonic()
-        fast_until = 0.0                     # adaptiv: nach Overflow schneller
+        fast_until = 0.0                     # adaptive: faster after an overflow
         await asyncio.sleep(3.0)             # let the connect burst settle
         while self._session_current(session):
-            # Aktiven OTA-Download NICHT stoeren: die zweite TLS-Session des
-            # Geraets braucht Heap/CPU (Vorfall 31.08.: Pumpen-OTA scheiterte
-            # bei 0%, waehrend der Poller unter Overflow-Dauerlast im
-            # Schnellmodus zog) -> pausieren, bis der Download vorbei ist.
+            # Do NOT disturb an active OTA download: the device's second TLS
+            # session needs heap/CPU (a pump OTA once failed at 0% while the
+            # poller kept pulling in fast mode under constant overflow load)
+            # -> pause until the download is over.
             if (st.get("ota_status") or {}).get("state") == "downloading":
                 await asyncio.sleep(2.0)
                 continue
             try:
                 res = await session.log_read(last_seq, max_records=64)
             except (asyncio.TimeoutError, TimeoutError):
-                # S-03d: ein RPC-Timeout (Funkloch) beendet den Poller nicht,
-                # solange die Session lebt — naechster Versuch im Raster.
+                # S-03d: an RPC timeout (radio dead spot) does not end the poller
+                # while the session is alive — next attempt on the grid.
                 if not self._session_current(session):
                     return
                 LOG.warning("log poll %s: timeout, retry in %.0fs", device_id,
@@ -348,10 +343,10 @@ class FountainAppServer:
                     pass
                 continue                      # re-read from seq 0 for this boot
             if res.get("overflow"):
-                # Zusaetzlich ins Server-Log (der UI-Event-Feed allein fiel
-                # bei der Luecken-Analyse 23.08. nicht auf) und ADAPTIV fuer
-                # 2 min in den Schnellmodus: das Geraet produziert gerade
-                # schneller, als das 60-s-Raster abholen kann.
+                # Also into the server log (the UI event feed alone is easy
+                # to miss when analysing gaps) and ADAPTIVELY into fast mode
+                # for 2 min: the device currently produces faster than the
+                # 60 s grid can fetch.
                 LOG.warning("log poll %s: ring overflow, gap before seq %s",
                             device_id, res.get("first_seq_available"))
                 self.event(device_id,
@@ -369,13 +364,13 @@ class FountainAppServer:
             await asyncio.sleep(self.log_poll_fast_s if fast
                                 else self.log_poll_slow_s)
 
-    # ---- Druck-Historie (drucksensor_datenstruktur.md) ----------------------
+    # ---- Pressure history (drucksensor_datenstruktur.md) --------------------
     def _hist_add(self, device_id: str, t_ms: int, pressure_bar, relay,
                   seq: int | None = None) -> None:
-        """Sample in die Chart-Historie einfuegen: aufsteigend nach t (Backfill
-        landet VOR bereits gelieferten Samples), mit monotoner Insertion-ID i —
-        der /api/history-Client pollt per since_i und bekommt so auch
-        nachgetragene aeltere Samples."""
+        """Insert a sample into the chart history: ascending by t (backfill
+        lands BEFORE samples already delivered), with a monotonic insertion
+        id i — the /api/history client polls via since_i and thus also gets
+        backfilled older samples."""
         st = self._state(device_id)
         st["hist_i"] = st.get("hist_i", 0) + 1
         sample = {"i": st["hist_i"], "t": int(t_ms), "p": pressure_bar,
@@ -390,18 +385,16 @@ class FountainAppServer:
         del hist[:-HIST_MAX_SAMPLES]
 
     async def _poll_history(self, session) -> None:
-        """1-Hz-Druck-Historie des Geraets nachlesen: sofort nach Connect (das
-        schliesst die Offline-Luecke), dann alle history_poll_s. Cursor liegt
-        im Device-State und ueberlebt Reconnects; boot_id-Wechsel setzt ihn
-        zurueck (RAM-Ring startet neu bei seq 1)."""
+        """Read back the device's 1 Hz pressure history: right after connect
+        (this closes the offline gap), then every history_poll_s. The cursor
+        lives in the device state and survives reconnects; a boot_id change
+        resets it (RAM ring restarts at seq 1)."""
         device_id = session.device_id
         st = self._state(device_id)
-        await asyncio.sleep(4.0)             # Connect-Burst abklingen lassen
+        await asyncio.sleep(4.0)             # let the connect burst settle
         while self._session_current(session):
-            # Aktiven OTA-Download NICHT stoeren: die zweite TLS-Session des
-            # Geraets braucht Heap/CPU (Vorfall 31.08.: Pumpen-OTA scheiterte
-            # bei 0%, waehrend der Poller unter Overflow-Dauerlast im
-            # Schnellmodus zog) -> pausieren, bis der Download vorbei ist.
+            # Do NOT disturb an active OTA download (see _poll_logs) -> pause
+            # until the download is over.
             if (st.get("ota_status") or {}).get("state") == "downloading":
                 await asyncio.sleep(2.0)
                 continue
@@ -409,7 +402,7 @@ class FountainAppServer:
                 res = await session.history_read(int(st.get("hist_seq", 0)),
                                                  max_samples=100)
             except (asyncio.TimeoutError, TimeoutError):
-                if not self._session_current(session):      # S-03d, s. _poll_logs
+                if not self._session_current(session):      # S-03d, see _poll_logs
                     return
                 LOG.warning("history poll %s: timeout, retry in %.0fs", device_id,
                             self.history_poll_s)
@@ -424,17 +417,17 @@ class FountainAppServer:
             boot_id = int(res.get("boot_id") or 0)
             next_seq = int(res.get("next_seq") or 1)
             if boot_id != st.get("hist_boot") or next_seq <= int(st.get("hist_seq", 0)):
-                st["hist_boot"], st["hist_seq"] = boot_id, 0   # Reboot: Ring neu
+                st["hist_boot"], st["hist_seq"] = boot_id, 0   # reboot: new ring
             first_avail = int(res.get("first_seq_available") or 1)
             cursor = int(st.get("hist_seq", 0))
             if cursor and first_avail > cursor + 1:
-                # Ring hat aeltere Samples verdraengt — Luecke ist endgueltig
-                # (nur die letzten ~100 s sind nachtragbar). Nie Werte erfinden.
+                # The ring has displaced older samples — the gap is final
+                # (only the last ~100 s can be backfilled). Never invent values.
                 self.event(device_id,
                            f"pressure history: gap seq {cursor + 1}.."
                            f"{first_avail - 1} (ring overwrote)", "warn")
-            # Wanduhr-Anker: now_ms ist die Geraete-Uptime beim Batch-Bau;
-            # sample_t_wall = jetzt - (now_ms - sample_ts).
+            # Wall-clock anchor: now_ms is the device uptime when the batch
+            # was built; sample_t_wall = now - (now_ms - sample_ts).
             dev_now = int(res.get("now_ms") or 0)
             wall_now = int(time.time() * 1000)
             samples = res.get("samples") or []
@@ -447,14 +440,14 @@ class FountainAppServer:
                 except (TypeError, ValueError, IndexError):
                     continue
                 if seq <= cursor:
-                    continue                  # Dedup gegen fruehere Polls
+                    continue                  # dedup against earlier polls
                 cursor = seq
                 t_wall = wall_now - max(0, dev_now - ts_ms)
-                # Alle Samples plotten — auch Sensorfehler (Ersatzwert/0 bar),
-                # damit jedes Geraet dieselbe durchgehende 1-Hz-Kurve zeigt wie
-                # das Produktivgeraet; der Fehlerstatus bleibt im Sample-Status
-                # bzw. Geraetelog sichtbar. Relay ist im Sample nicht
-                # enthalten -> letzter bekannter Zustand.
+                # Plot all samples — including sensor errors (substitute
+                # value/0 bar), so every device shows the same continuous
+                # 1 Hz curve as the production device; the error status stays
+                # visible in the sample status and the device log. The relay
+                # is not part of the sample -> last known state.
                 self._hist_add(device_id, t_wall, round(mbar / 1000.0, 3),
                                relay, seq=seq)
             st["hist_seq"] = cursor
@@ -467,10 +460,10 @@ class FountainAppServer:
         self._state(device_id)["fw_version"] = current
         dev = self.registry.get(device_id)
         if dev is not None and dev.ota_hold:
-            # Geraetespezifische Sperre (devices.json "ota_hold": true): kein
-            # Angebot, egal was in FIRMWARE_UPDATES liegt. Der Bestand bleibt
-            # damit global, die Verteilung wird pro Geraet freigegeben.
-            LOG.info("ota_check %s: OTA gesperrt (ota_hold), currently on %s — kein Angebot",
+            # Per-device hold (devices.json "ota_hold": true): no offer,
+            # whatever is in FIRMWARE_UPDATES. The stock thus stays global,
+            # distribution is released per device.
+            LOG.info("ota_check %s: OTA held (ota_hold), currently on %s — no offer",
                      device_id, current)
             self.event(device_id, f"ota_check: held (ota_hold), currently on {current}")
             await session.send("ota_none", in_reply_to=msg.get("msg_id"))
@@ -486,7 +479,7 @@ class FountainAppServer:
             return
         url = self.firmware_url(img.filename)
         body = img.ota_available_body(url, mandatory=self.mandatory_ota)
-        LOG.info("ota_check %s: biete %s -> %s an (%d B, sha256=%s…)",
+        LOG.info("ota_check %s: offering %s -> %s (%d B, sha256=%s…)",
                  device_id, current, img.version, img.size, img.sha256[:12])
         self.event(device_id, f"OTA offered: {current} -> {img.version} ({img.size} B)", "ok")
         # ota_available is auth=control -> signed by the framework.
@@ -495,7 +488,7 @@ class FountainAppServer:
     async def _on_dp_report(self, session, msg) -> None:
         dp = msg.get("dp") or {}
         if not isinstance(dp, dict):
-            LOG.warning("dp_report %s: dp ist %s, erwartet Objekt — verworfen",
+            LOG.warning("dp_report %s: dp is %s, expected object — discarded",
                         session.device_id, type(dp).__name__)
             return
         self._dp_merge(session.device_id, dp)

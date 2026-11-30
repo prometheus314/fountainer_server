@@ -1,10 +1,5 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """v2.2 message authentication (HMAC-SHA256), server side.
 
@@ -93,8 +88,8 @@ def verify(msg: dict, *, auth_key: bytes, expected_kid: str, direction: str,
     seq = auth.get("seq")
     if not isinstance(seq, int):
         return False, "bad_seq"
-    # Pflichtfelder der Envelope: fehlen sie oder haben sie den falschen Typ,
-    # ist die Nachricht nicht verifizierbar (S-07g: vorher KeyError -> 1011).
+    # Mandatory envelope fields: if they are missing or have the wrong type,
+    # the message cannot be verified (S-07g: formerly KeyError -> 1011).
     for field in ("v", "type", "ts"):
         if field not in msg:
             return False, "missing_field"

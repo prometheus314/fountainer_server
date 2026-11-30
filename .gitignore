@@ -29,3 +29,6 @@ Thumbs.db
 .vscode/
 .admin_sessions.json
 DEVICE_LOGS/
+
+# Private operating notes (internal hosts/IPs/paths)
+README_PRIVAT.md

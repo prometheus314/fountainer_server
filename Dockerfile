@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
+# Container image of the Fountainer server (starts run_server.py).
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -5,13 +9,13 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Nur Abhängigkeiten zuerst -> nutzt den Docker-Layer-Cache.
+# Dependencies only first -> makes use of the Docker layer cache.
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY . /app
 
-# WebSocket-Protokoll (v2.2), Admin-Weboberflaeche und Firmware-HTTP (OTA-Download).
+# WebSocket protocol (v2.2), admin web UI and firmware HTTP (OTA download).
 EXPOSE 8443 8010 8080
 
 CMD ["python", "run_server.py"]

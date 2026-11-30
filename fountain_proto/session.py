@@ -1,10 +1,5 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """DeviceSession — one WebSocket connection to a device.
 
@@ -204,9 +199,9 @@ class DeviceSession:
     async def log_ack_prev(self, boot_id: int) -> dict:
         return await self.request("log_ack_prev", {"boot_id": boot_id})
 
-    # Druck-Historie (drucksensor_datenstruktur.md): 1-Hz-Samples mit
-    # seq > since_seq nachlesen. Nur ganze Zahlen im Body (cJSON/MAC-Falle,
-    # siehe request()-Docstring).
+    # Pressure history (drucksensor_datenstruktur.md): read back 1 Hz samples
+    # with seq > since_seq. Integers only in the body (cJSON/MAC pitfall,
+    # see the comment in dp_write()).
     async def history_read(self, since_seq: int = 0, *,
                            max_samples: int = 100) -> dict:
         return await self.request("history_read", {
@@ -220,7 +215,7 @@ class DeviceSession:
                 msg, auth_key=self.auth_key, expected_kid=self.kid, direction="c2s",
                 device_id=self.device_id, server_nonce=self.server_nonce,
                 client_nonce=self.client_nonce)
-        except Exception as e:  # noqa: BLE001 — kaputte Envelope ist ein Auth-Fehler, kein 1011
+        except Exception as e:  # noqa: BLE001 — a broken envelope is an auth error, not a 1011
             raise AuthError(f"malformed ({type(e).__name__})") from None
         if not ok:
             raise AuthError(reason)
@@ -229,7 +224,7 @@ class DeviceSession:
 
     @staticmethod
     def _parse_object(raw) -> Optional[dict]:
-        """JSON-Text -> dict; None bei kaputtem JSON oder Nicht-Objekt."""
+        """JSON text -> dict; None for broken JSON or a non-object."""
         try:
             msg = json.loads(raw)
         except (json.JSONDecodeError, TypeError, ValueError):
@@ -237,9 +232,9 @@ class DeviceSession:
         return msg if isinstance(msg, dict) else None
 
     def fail_pending(self, reason: str = "session closed") -> int:
-        """S-11: offene Request-Futures beim Verbindungsende sofort mit
-        ConnectionError abschliessen, statt den RPC-Timeout abzuwarten.
-        Liefert die Anzahl der abgebrochenen Requests."""
+        """S-11: when the connection ends, complete pending request futures
+        with ConnectionError right away instead of waiting for the RPC timeout.
+        Returns the number of aborted requests."""
         n = 0
         for fut in list(self._pending.values()):
             if not fut.done():
@@ -264,8 +259,8 @@ class DeviceSession:
             LOG.warning("handshake timeout (%s): no hello", self.device_id)
             await self.ws.close(4000, "handshake timeout")
             return False
-        # S-07d/e: kaputtes JSON oder Nicht-Objekt als erste Nachricht ist
-        # ein Protokollfehler des Clients (4000), kein interner Fehler (1011).
+        # S-07d/e: broken JSON or a non-object as the first message is a
+        # protocol error of the client (4000), not an internal error (1011).
         hello = self._parse_object(raw)
         if hello is None or hello.get("type") != "hello":
             LOG.warning("handshake (%s): expected hello, got %s",
@@ -307,14 +302,14 @@ class DeviceSession:
             await self.ws.close(4000, "handshake timeout")
             return False
         if first is None:
-            LOG.warning("Session-Proof (%s): kein JSON-Objekt", self.device_id)
+            LOG.warning("session proof (%s): not a JSON object", self.device_id)
             await self.ws.close(4004, "auth_failed")
             return False
         _wire("c2s", first)
         try:
             self._verify_c2s(first)
         except AuthError as e:
-            LOG.warning("Session-Proof fehlgeschlagen (%s): %s", self.device_id, e)
+            LOG.warning("session proof failed (%s): %s", self.device_id, e)
             await self.ws.close(4004, "auth_failed")
             return False
         self.negotiated = True
@@ -349,12 +344,12 @@ class DeviceSession:
 
     async def _dispatch(self, msg: dict) -> None:
         self.last_rx_ms = now_ms()      # sign of life for the heartbeat watchdog
-        if not isinstance(msg, dict):   # S-07a: JSON-Array o. ae. nach dem Handshake
+        if not isinstance(msg, dict):   # S-07a: JSON array or similar after the handshake
             LOG.warning("<- non-object message discarded (%s)", self.device_id)
             return
         _wire("c2s", msg)
         irt = msg.get("in_reply_to")
-        if isinstance(irt, str) and irt:        # S-07c: nur hashbare Ids
+        if isinstance(irt, str) and irt:        # S-07c: hashable ids only
             fut = self._pending.get(irt)
             if fut is not None:
                 if not fut.done():
@@ -368,8 +363,8 @@ class DeviceSession:
         if cb is None:
             LOG.debug("<- %s (no callback)", name)
             return
-        # S-07b: ein Fehler im Anwendungs-Callback (z. B. falscher Feldtyp)
-        # darf die Session nicht beenden; Verbindungsfehler laufen durch.
+        # S-07b: an error in the application callback (e.g. wrong field type)
+        # must not end the session; connection errors pass through.
         try:
             res = cb(self, msg)
             if asyncio.iscoroutine(res):

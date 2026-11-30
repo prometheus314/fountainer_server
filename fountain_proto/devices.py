@@ -1,10 +1,5 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """Device registry: device_id -> bearer token + auth keys (per kid)."""
 from __future__ import annotations
@@ -20,9 +15,9 @@ class Device:
     serial: str
     bearer_token: str
     auth_keys: dict[str, bytes] = field(default_factory=dict)  # kid -> key
-    # OTA-Sperre: true -> der Server beantwortet ota_check IMMER mit ota_none,
-    # unabhaengig vom Firmware-Bestand (gestaffelter Rollout / Geraete, deren
-    # Hardware vom Release-Image nicht abgedeckt ist). Default: nicht gesperrt.
+    # OTA hold: true -> the server ALWAYS answers ota_check with ota_none,
+    # whatever firmware is in stock (staged rollout / devices whose hardware
+    # is not covered by the release image). Default: not held.
     ota_hold: bool = False
 
     def key_for(self, kid: str) -> bytes | None:
@@ -30,7 +25,7 @@ class Device:
 
     def pick_kid(self, offered: list[str]) -> str | None:
         """Picks the first kid offered by the device that we know."""
-        if not isinstance(offered, (list, tuple)):     # S-07f: Zahl/String statt Liste
+        if not isinstance(offered, (list, tuple)):     # S-07f: number/string instead of list
             return None
         for k in offered:
             if isinstance(k, str) and k in self.auth_keys:

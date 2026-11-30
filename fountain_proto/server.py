@@ -1,10 +1,5 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """FountainServer — reusable TLS WebSocket server for v2.2 devices.
 
@@ -138,7 +133,7 @@ class FountainServer:
         try:
             async for raw in ws:
                 msg = session._parse_object(raw)
-                if msg is None:            # kaputtes JSON / Nicht-Objekt (S-07a)
+                if msg is None:            # broken JSON / non-object (S-07a)
                     LOG.warning("device %s: non-object frame discarded", session.device_id)
                     continue
                 await session._dispatch(msg)
@@ -161,7 +156,7 @@ class FountainServer:
         # wins; the close runs concurrently so as not to slow down the handshake.
         old = self.sessions.pop(device_id, None)
         if old is not None:
-            LOG.info("device %s: ersetze alte Session (Reconnect)", device_id)
+            LOG.info("device %s: replacing old session (reconnect)", device_id)
             asyncio.create_task(_close_quietly(old.ws))
         session = DeviceSession(ws, device, auth_scope=self.auth_scope,
                                 callbacks=self._callbacks)
@@ -191,11 +186,11 @@ class FountainServer:
         except websockets.ConnectionClosed:
             pass
         finally:
-            # S-11: Aufrufer offener RPCs (command/dp_write/log_read) sofort
-            # mit ConnectionError wecken statt den Request-Timeout abzuwarten.
+            # S-11: wake callers of pending RPCs (command/dp_write/log_read)
+            # with ConnectionError right away instead of waiting for the timeout.
             n = session.fail_pending()
             if n:
-                LOG.info("device %s: %d offene Requests abgebrochen", device_id, n)
+                LOG.info("device %s: %d pending requests aborted", device_id, n)
             # Only clean up + report "offline" if THIS session is still the
             # current one. If it has already been replaced by a reconnect, neither
             # the new session may be removed from self.sessions nor may "offline"
@@ -237,7 +232,7 @@ class FountainServer:
                 # runs to ~30 KiB. The former 8 KiB limit closed the
                 # connection with a SILENT 1009 as soon as a device with a
                 # full ring answered the first log_read — endless
-                # connect/kill loop (found live 2026-07-09).
+                # connect/kill loop.
                 ping_interval=30, ping_timeout=90, max_size=65536):
             LOG.info("%s://%s:%d/ws (scope=%s)",
                      "wss" if self.ssl else "ws", self.host, self.port, self.auth_scope)

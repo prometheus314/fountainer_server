@@ -1,0 +1,23 @@
+graph LR
+  linkStyle default fill:#ffffff
+
+  subgraph diagram ["System Context View: Fountainer Server"]
+    style diagram fill:#ffffff,stroke:#ffffff
+
+    1["<div style='font-weight: bold'>Administrator</div><div style='font-size: 70%; margin-top: 0px'>[Person]</div><div style='font-size: 80%; margin-top:10px'>Operates and monitors the<br />devices through the admin web<br />UI.</div>"]
+    style 1 fill:#08427b,stroke:#052e56,color:#ffffff
+    2["<div style='font-weight: bold'>Service technician</div><div style='font-size: 70%; margin-top: 0px'>[Person]</div><div style='font-size: 80%; margin-top:10px'>Services a device on site<br />with the maintenance client.</div>"]
+    style 2 fill:#08427b,stroke:#052e56,color:#ffffff
+    3["<div style='font-weight: bold'>Fountainer device</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>ESP32-S3 pump controller<br />(firmware in the sister<br />repo).</div>"]
+    style 3 fill:#6b6b6b,stroke:#4a4a4a,color:#ffffff
+    4["<div style='font-weight: bold'>Maintenance client</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>local_maintenance_client.py:<br />connects directly to the<br />local WSS server of the<br />device.</div>"]
+    style 4 fill:#999999,stroke:#6b6b6b,color:#ffffff
+    5["<div style='font-weight: bold'>Fountainer Server</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Device server for the<br />WebSocket protocol v2.2:<br />authentication, telemetry,<br />control, OTA.</div>"]
+    style 5 fill:#1168bd,stroke:#0b4884,color:#ffffff
+
+    1-. "<div>Uses admin UI</div><div style='font-size: 70%'>[HTTP :8010]</div>" .->5
+    3-. "<div>Connects, telemetry, OTA</div><div style='font-size: 70%'>[WSS :8443 (mTLS + HMAC), HTTPS :8080]</div>" .->5
+    2-. "<div>Uses</div><div style='font-size: 70%'></div>" .->4
+    4-. "<div>Maintenance access</div><div style='font-size: 70%'>[WSS :4443 (mTLS + HMAC)]</div>" .->3
+
+  end

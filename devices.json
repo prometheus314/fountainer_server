@@ -6,7 +6,7 @@
       "1": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
     },
     "ota_hold": true,
-    "note": "ota_hold seit 2026-09-21: Produktivgeraet mit abweichender Hardware, wird durch den Rev.-1-Prototyp FNT-000003 ersetzt; bis dahin kein OTA."
+    "note": "ota_hold since 2026-09-21: production device with different hardware, will be replaced by the rev. 1 prototype FNT-000003; no OTA until then."
   },
   "esp32-441bf6cef784": {
     "serial": "00464E5400000002",

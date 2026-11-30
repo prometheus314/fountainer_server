@@ -1,13 +1,8 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""S5 / S10 — Verhalten waehrend das Geraet offline ist (REST/Kommandos,
-keine Pufferung), Nachlieferung der Historie beim Reconnect, Server-Neustart."""
+"""S5 / S10 - behaviour while the device is offline (REST/commands, no
+buffering), history backfill on reconnect, server restart."""
 import asyncio
 
 import aiohttp
@@ -21,7 +16,7 @@ HIST = [[seq, 1000 * seq, 2400 + seq, 1] for seq in range(1, 6)]
 
 async def _s5_offline_commands_not_buffered():
     async with Testbed(web=True) as tb:
-        # Nie verbunden: KeyError (-> REST 409), nichts wird gepuffert.
+        # Never connected: KeyError (-> REST 409), nothing is buffered.
         with pytest.raises(KeyError):
             await tb.app.command(DID, "set_state", target_state="Auto")
         with pytest.raises(KeyError):
@@ -39,14 +34,14 @@ async def _s5_offline_commands_not_buffered():
                 devs = await r.json()
                 row = next(d for d in devs["devices"] if d["device_id"] == DID) if isinstance(devs, dict) else None
                 assert row is None or not row.get("online")
-        # Verbinden: das Geraet bekommt KEIN nachgeliefertes Kommando.
+        # Connect: the device gets NO command delivered after the fact.
         dev = tb.make_dev()
         stop = asyncio.Event()
         task = asyncio.create_task(dev.run(stop=stop))
         await tb.wait_online()
         await asyncio.sleep(0.8)
         assert dev.counters.get("command", 0) == 0 and dev.counters.get("dp_write", 0) == 0
-        # Offline nach Trennung: 409 ebenfalls, Schatten zeigt online=False.
+        # Offline after disconnect: 409 as well, shadow shows online=False.
         dev.hard_close(); task.cancel()
         await tb.wait_offline()
         async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as s:
@@ -70,7 +65,7 @@ async def _s5_history_backfill_after_reconnect():
         await wait_for(lambda: tb.state().get("hist_seq") == 5, 6, what="cursor 5")
         dev.hard_close(); task.cancel()
         await tb.wait_offline()
-        # Waehrend offline sammelt das Geraet weiter (6..8); gleicher boot_id.
+        # While offline the device keeps collecting (6..8); same boot_id.
         dev2 = tb.make_dev(hist_samples=HIST + [[s, 1000 * s, 2400 + s, 1] for s in (6, 7, 8)])
         stop2 = asyncio.Event()
         t2 = asyncio.create_task(dev2.run(stop=stop2))
@@ -78,9 +73,9 @@ async def _s5_history_backfill_after_reconnect():
         await wait_for(lambda: tb.state().get("hist_seq") == 8, 6, what="cursor 8")
         seqs = [h["seq"] for h in tb.state()["hist"] if "seq" in h]
         assert seqs == [1, 2, 3, 4, 5, 6, 7, 8], seqs
-        # Der erste history_read nach dem Reconnect fragte ab seq 5 (kein Doppelabruf).
+        # The first history_read after the reconnect asked from seq 5 (no double fetch).
         stop2.set(); t2.cancel()
-        # Neuer boot_id (Geraet rebootet): Cursor zurueck, Ring ab 1 erneut.
+        # New boot_id (device rebooted): cursor reset, ring from 1 again.
         dev3 = tb.make_dev(hist_samples=[[s, 1000 * s, 2000 + s, 1] for s in (1, 2, 3)], boot_id=0xBEEF)
         stop3 = asyncio.Event()
         t3 = asyncio.create_task(dev3.run(stop=stop3))
@@ -106,12 +101,12 @@ async def _s10_server_restart():
         await wait_for(lambda: tb.state().get("hist_seq") == 5, 6, what="cursor 5")
         res = await tb.app.command(DID, "set_state", target_state="Auto")
         assert res["status"] == "applied"
-    # Server weg: Geraet sieht die Trennung und versucht weiter.
+    # Server gone: device sees the disconnect and keeps trying.
     await asyncio.sleep(1.0)
     async with Testbed(ws_port=port, hist_poll=0.2) as tb2:
         await tb2.wait_online(timeout=8)
-        # Neuer Prozess hat keinen Cursor -> Historie wird ab 1 nachgeladen,
-        # Server-seitig ohne Duplikate, da der Chart-Puffer ebenfalls neu ist.
+        # The new process has no cursor -> history is backfilled from 1,
+        # without duplicates on the server as the chart buffer is new too.
         await wait_for(lambda: tb2.state().get("hist_seq") == 5, 12, what="cursor 5 again")
         assert [h["seq"] for h in tb2.state()["hist"] if "seq" in h] == [1, 2, 3, 4, 5]
         res = await tb2.app.command(DID, "set_state", target_state="Off")

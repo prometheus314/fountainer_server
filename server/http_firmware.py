@@ -1,10 +1,5 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """Lightweight HTTP server for serving the firmware images (OTA download).
 
@@ -72,7 +67,7 @@ class FirmwareHTTPServer:
             # do_handshake_on_connect=False is essential: with the default,
             # the TLS handshake runs inside accept() in the SINGLE listener
             # thread — one client that connects and then stalls (observed
-            # live 2026-07-09 after a device-side connection storm) blocks
+            # live after a device-side connection storm) blocks
             # accept() forever, the backlog fills up and EVERY subsequent
             # OTA download times out (begin_failed). Deferred, the handshake
             # happens on first recv in the per-request handler thread, and

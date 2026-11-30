@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-"""local_maintenance_client.py — Wartungszugang zum LOKALEN WSS-Server eines
-Fountainer-Geraets (firmware_server.md; Umsetzungsplan AP7).
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
+"""local_maintenance_client.py — maintenance access to the LOCAL WSS server of a
+Fountainer device (firmware_server.md).
 
-    python3 local_maintenance_client.py --host <geraete-ip> [--read Name ...]
-    python3 local_maintenance_client.py --host <ip> --full        # Voll-Snapshot
-    python3 local_maintenance_client.py --host <ip> --write K=V   # Read-only: "rejected"
+    python3 local_maintenance_client.py --host <device-ip> [--read Name ...]
+    python3 local_maintenance_client.py --host <ip> --full        # full snapshot
+    python3 local_maintenance_client.py --host <ip> --write K=V   # read-only: "rejected"
     python3 local_maintenance_client.py --host <ip> --script-put pump_scenarios.js --activate
-    python3 local_maintenance_client.py --host <ip> --log-read --script-log   # PASS/FAIL-Zeilen
+    python3 local_maintenance_client.py --host <ip> --log-read --script-log   # PASS/FAIL lines
 
-Rollen: Transport-CLIENT (websockets.connect), aber Fountain-SERVER — die
-bestehende fountain_proto.DeviceSession macht den kompletten Handshake
-(hello -> hello_ack -> ota_check-Proof verifizieren -> ota_none) unveraendert.
+Roles: transport CLIENT (websockets.connect), but Fountain SERVER — the
+existing fountain_proto.DeviceSession performs the complete handshake
+(hello -> hello_ack -> verify ota_check proof -> ota_none) unchanged.
 
-Abweichungen vom Cloud-Server (dokumentiert im Umsetzungsplan):
-- Port 4443, KEIN Bearer-Header, keine device_id-Query (Identitaet via mTLS
-  + hello des Geraets).
-- CA-Pinning, aber KEINE Hostname-Verifikation (Geraete-IP ist DHCP-
-  dynamisch; SAN traegt nur den optionalen mDNS-Namen <device_id>.local).
+Differences from the cloud server:
+- Port 4443, NO bearer header, no device_id query (identity via mTLS
+  + the device's hello).
+- CA pinning, but NO hostname verification (the device IP is assigned by
+  DHCP; the SAN only carries the optional mDNS name <device_id>.local).
 """
 import argparse
 import asyncio
@@ -38,13 +39,13 @@ CA_DIR = ROOT.parent / "DO_NOT_COMMIT" / "CA"
 
 def tls_context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
     ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=str(ca))
-    ctx.check_hostname = False           # CA-Pinning statt Hostname (s. o.)
+    ctx.check_hostname = False           # CA pinning instead of hostname (see above)
     ctx.load_cert_chain(str(cert), str(key))
     return ctx
 
 
 async def recv_loop(ws, sess: DeviceSession):
-    """Wie FountainServer._recv_loop — loest die _pending-Futures auf."""
+    """Like FountainServer._recv_loop — resolves the _pending futures."""
     try:
         async for raw in ws:
             try:
@@ -56,7 +57,7 @@ async def recv_loop(ws, sess: DeviceSession):
         pass
 
 
-# Scripting-Ereignisse (logging.h LOG_EVT_SCRIPT_*), Modul 10.
+# Scripting events (logging.h LOG_EVT_SCRIPT_*), module 10.
 SCRIPT_EVENTS = {1000: "script saved", 1001: "script activated", 1002: "script reset",
                  1003: "script stopped", 1004: "script error", 1005: "script started",
                  1006: "script fault", 1007: "script log", 1008: "script engine"}
@@ -72,30 +73,30 @@ async def main() -> int:
     ap.add_argument("--cert", default=str(CA_DIR / "clients" / "service-tool-01.crt"))
     ap.add_argument("--key", default=str(CA_DIR / "clients" / "service-tool-01.key"))
     ap.add_argument("--read", nargs="*", metavar="NAME",
-                    help="benannte Datenpunkte lesen")
-    ap.add_argument("--full", action="store_true", help="Voll-Snapshot lesen")
-    ap.add_argument("--write", metavar="K=V", help="dp_write (Read-only: rejected)")
-    ap.add_argument("--command", metavar="NAME", help="command (Read-only: rejected)")
+                    help="read named datapoints")
+    ap.add_argument("--full", action="store_true", help="read a full snapshot")
+    ap.add_argument("--write", metavar="K=V", help="dp_write (read-only: rejected)")
+    ap.add_argument("--command", metavar="NAME", help="command (read-only: rejected)")
     ap.add_argument("--history", nargs="?", const=0, type=int, metavar="SINCE_SEQ",
-                    help="Druck-Historie lesen (1-Hz-Samples ab SINCE_SEQ)")
-    ap.add_argument("--script-put", metavar="DATEI",
-                    help="JavaScript-Datei in script_put-Chunks uebertragen + speichern")
+                    help="read the pressure history (1 Hz samples from SINCE_SEQ)")
+    ap.add_argument("--script-put", metavar="FILE",
+                    help="transfer a JavaScript file in script_put chunks + save it")
     ap.add_argument("--activate", action="store_true",
-                    help="nach --script-put aktivieren (Script_Command 2)")
-    ap.add_argument("--script-get", nargs="?", const="-", metavar="DATEI",
-                    help="gespeichertes Script laden (in DATEI oder auf stdout)")
+                    help="activate after --script-put (Script_Command 2)")
+    ap.add_argument("--script-get", nargs="?", const="-", metavar="FILE",
+                    help="download the stored script (to FILE or stdout)")
     ap.add_argument("--script-command", type=int, choices=(1, 2, 3, 4), metavar="N",
-                    help="Script_Command: 1 speichern, 2 aktivieren, 3 zuruecksetzen, 4 stoppen")
+                    help="Script_Command: 1 save, 2 activate, 3 reset, 4 stop")
     ap.add_argument("--log-read", nargs="?", const=0, type=int, metavar="SINCE_SEQ",
-                    help="Geraetelog (log_read) ab SINCE_SEQ komplett lesen und ausgeben")
+                    help="read and print the whole device log (log_read) from SINCE_SEQ")
     ap.add_argument("--script-log", action="store_true",
-                    help="mit --log-read: nur Scripting-Records (Modul script: saved/activated/"
-                         "error/fault + log()-Zeilen, z. B. PASS/FAIL von pump_scenarios.js)")
+                    help="with --log-read: scripting records only (module script: saved/activated/"
+                         "error/fault + log() lines, e.g. PASS/FAIL of pump_scenarios.js)")
     args = ap.parse_args()
 
     device = DeviceRegistry.from_json(args.registry).get(args.device)
     if device is None:
-        print(f"FEHLER: {args.device} nicht in {args.registry}", file=sys.stderr)
+        print(f"ERROR: {args.device} not in {args.registry}", file=sys.stderr)
         return 2
 
     uri = f"wss://{args.host}:{args.port}/ws"
@@ -104,9 +105,9 @@ async def main() -> int:
                                   max_size=65536, open_timeout=30) as ws:
         sess = DeviceSession(ws, device)
         if not await sess.handshake():
-            print("FEHLER: Fountain-Handshake fehlgeschlagen", file=sys.stderr)
+            print("ERROR: Fountain handshake failed", file=sys.stderr)
             return 1
-        print(f"verbunden: {args.device} @ {uri} (Session running)")
+        print(f"connected: {args.device} @ {uri} (session running)")
         loop_task = asyncio.create_task(recv_loop(ws, sess))
         try:
             if args.read is not None:
@@ -115,7 +116,7 @@ async def main() -> int:
             if args.full:
                 rep = await sess.dp_read([])
                 dp = rep.get("dp", {})
-                print(f"Voll-Snapshot: {len(dp)} Datenpunkte")
+                print(f"full snapshot: {len(dp)} datapoints")
                 print(json.dumps(dp, indent=2, sort_keys=True))
             if args.write:
                 k, _, v = args.write.partition("=")
@@ -131,7 +132,7 @@ async def main() -> int:
             if args.script_put:
                 src = Path(args.script_put).read_text(encoding="utf-8")
                 res = await sess.script_put(src, activate=args.activate)
-                print(f"script_put: {res['size']} B in {res['chunks']} Chunks, "
+                print(f"script_put: {res['size']} B in {res['chunks']} chunks, "
                       f"crc 0x{res['crc']:08x}, saved={res['saved']} activated={res['activated']}")
             if args.script_command is not None:
                 res = await sess.script_command(args.script_command)
@@ -167,7 +168,7 @@ async def main() -> int:
                     if not recs or nxt <= since:
                         break
                     since = nxt - 1 if recs[-1].get("s") is None else int(recs[-1]["s"])
-                print(f"log_read: {total} Records")
+                print(f"log_read: {total} records")
             if args.history is not None:
                 rep = await sess.history_read(args.history)
                 samples = rep.get("samples") or []

@@ -1,17 +1,14 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """mTLS end-to-end: wss:// handshake with mandatory client certificate.
 
-Uses the testbed PKI under ../../CA (dummy certificates, see PASSWORDS.md
-there). Skipped when the PKI is not present (e.g. fresh checkout on CI).
+Uses the testbed PKI under ../DO_NOT_COMMIT/CA (relative to the repo; override
+with FOUNTAIN_TEST_CA). Skipped when the PKI is not present (e.g. fresh
+checkout on CI).
 """
 import asyncio
+import os
 import ssl
 import tempfile
 from pathlib import Path
@@ -29,7 +26,8 @@ SERIAL = "000001C0C01FA82A"
 TOKEN = "tok"
 KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 
-CA_DIR = Path(__file__).resolve().parents[2] / "CA"
+CA_DIR = Path(os.environ.get("FOUNTAIN_TEST_CA",
+                            Path(__file__).resolve().parents[2] / "DO_NOT_COMMIT" / "CA"))
 CA_CRT = CA_DIR / "root" / "certs" / "ca.crt.pem"
 SRV_CRT = CA_DIR / "server" / "server.crt.pem"
 SRV_KEY = CA_DIR / "server" / "server.key.pem"
@@ -37,7 +35,7 @@ CLI_CRT = CA_DIR / "esp32" / "esp32.crt.pem"
 CLI_KEY = CA_DIR / "esp32" / "esp32.key.plain.pem"
 
 pytestmark = pytest.mark.skipif(
-    not CA_CRT.exists(), reason="Testbed-PKI (../CA) nicht vorhanden")
+    not CA_CRT.exists(), reason="testbed PKI (../DO_NOT_COMMIT/CA) not present")
 
 
 def _registry() -> DeviceRegistry:

@@ -130,20 +130,6 @@
   "persist": "VOLATILE",
   "unit": "s"
  },
- "Ambient_Temperature": {
-  "type": "F32",
-  "access": "RO",
-  "persist": "VOLATILE",
-  "unit": "\u00b0C",
-  "dec": 1
- },
- "Ambient_Humidity": {
-  "type": "F32",
-  "access": "RO",
-  "persist": "VOLATILE",
-  "unit": "%rH",
-  "dec": 1
- },
  "Fon_Current_Pressure": {
   "type": "F32",
   "access": "RO",

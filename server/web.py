@@ -1,10 +1,5 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """Admin web interface (behind login) for the Fountain v2.2 server.
 
@@ -14,8 +9,9 @@ and shows the telemetry of the connected devices. Runs as an aiohttp app in the
 (`app.command` / `app.dp_write` / `app.dp_read`) is directly awaitable.
 
 Login: user/password from the configuration (ENV). Session via a random
-cookie token (in-memory; expired on restart) — sufficient for an
-admin panel on the LAN; for production run it behind TLS/reverse proxy.
+cookie token (kept in .admin_sessions.json so that a restart does not log
+the admin out) - sufficient for an admin panel on the LAN; for production
+run it behind TLS/reverse proxy.
 """
 from __future__ import annotations
 
@@ -178,9 +174,9 @@ class AdminWeb:
 
     async def api_history(self, request):
         """Pressure/relay samples for the live chart. Incremental via
-        ?since_i=<insertion id>: liefert auch NACHGETRAGENE aeltere Samples
-        (Backfill aus der Geraete-Historie), die der alte ?since=<t_ms>-Filter
-        verstecken wuerde. ?since bleibt fuer Alt-Clients erhalten."""
+        ?since_i=<insertion id>: also returns BACKFILLED older samples (from
+        the device history) that the old ?since=<t_ms> filter would hide.
+        ?since is kept for legacy clients."""
         did = request.query.get("device_id")
         if not did or did not in self.app.registry:
             return web.json_response({"error": "unknown device"}, status=400)
@@ -215,7 +211,7 @@ class AdminWeb:
         did = data.get("device_id")
         dp = data.get("dp") or {}
         if not isinstance(dp, dict) or not dp:
-            return web.json_response({"error": "leeres dp-Objekt"}, status=400)
+            return web.json_response({"error": "empty dp object"}, status=400)
         return await self._invoke(lambda: self.app.dp_write(did, dp),
                                   event_device=did, event_text=f"dp_write {dp}")
 
@@ -312,7 +308,7 @@ class AdminWeb:
         self._runner = web.AppRunner(self._build())
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
-        LOG.info("Admin-UI auf http://%s:%d (Login: %s)", self.host, self.port, self.username)
+        LOG.info("Admin UI on http://%s:%d (login: %s)", self.host, self.port, self.username)
 
     async def stop(self):
         if self._runner is not None:
