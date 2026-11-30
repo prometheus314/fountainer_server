@@ -104,5 +104,7 @@ Example (placeholders, no real keys):
 
 `ota_hold: true` blocks OTA offers for this device. Generate keys e.g. with
 `python3 -c "import secrets; print(secrets.token_hex(32))"`; the same values
-must be provisioned in the device. `devices.json` contains secrets and does
-not belong in a public repository.
+must be provisioned in the device. `devices.json` contains secrets, is git-ignored and does
+not belong in a repository. Start from the template:
+`cp devices.example.json devices.json` (the first entry is the testbed identity
+of the simulator with publicly known dummy values — remove it in production).

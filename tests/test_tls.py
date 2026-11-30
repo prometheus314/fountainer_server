@@ -35,7 +35,8 @@ CLI_CRT = CA_DIR / "esp32" / "esp32.crt.pem"
 CLI_KEY = CA_DIR / "esp32" / "esp32.key.plain.pem"
 
 pytestmark = pytest.mark.skipif(
-    not CA_CRT.exists(), reason="testbed PKI (../DO_NOT_COMMIT/CA) not present")
+    not CA_CRT.exists() or "TLS_KEY_PASSWORD" not in os.environ,
+    reason="testbed PKI (../DO_NOT_COMMIT/CA) or TLS_KEY_PASSWORD not present")
 
 
 def _registry() -> DeviceRegistry:
@@ -46,7 +47,7 @@ def _registry() -> DeviceRegistry:
 def _server_ssl() -> ssl.SSLContext:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    ctx.load_cert_chain(SRV_CRT, SRV_KEY, password="change-me")
+    ctx.load_cert_chain(SRV_CRT, SRV_KEY, password=os.environ["TLS_KEY_PASSWORD"])
     ctx.load_verify_locations(CA_CRT)
     ctx.verify_mode = ssl.CERT_REQUIRED          # mTLS: client cert mandatory
     return ctx

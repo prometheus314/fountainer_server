@@ -42,3 +42,6 @@ README_PRIVAT.md
 *.p12
 *.pfx
 *.csr
+
+# Device registry with real tokens and keys (template: devices.example.json)
+/devices.json

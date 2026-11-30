@@ -53,6 +53,6 @@ jobs:
         run: python3 -m compileall -q fountain_proto server tests run_server.py esp_client_simulator.py local_maintenance_client.py
       - name: JSON files
         run: |
-          for f in devices.json server/static/*.json; do
+          for f in devices.example.json server/static/*.json; do
               python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"
           done
