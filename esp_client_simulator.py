@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """Fountain v2.2 device simulator (ESP32 replacement) for tests & manual runs.
 
@@ -101,10 +96,10 @@ class SimulatedDevice:
             device_id=self.device_id, server_nonce=self.server_nonce,
             client_nonce=self.client_nonce)
         if not ok:
-            LOG.warning("s2c-Auth fehlgeschlagen: %s (%s)", reason, msg.get("type"))
+            LOG.warning("s2c auth failed: %s (%s)", reason, msg.get("type"))
             return False
         if not self._s2c_replay.check(msg["auth"]["seq"]):
-            LOG.warning("s2c-Replay erkannt (seq=%s)", msg.get("auth", {}).get("seq"))
+            LOG.warning("s2c replay detected (seq=%s)", msg.get("auth", {}).get("seq"))
             return False
         return True
 
@@ -119,7 +114,7 @@ class SimulatedDevice:
             "client_nonce": self.client_nonce})
         ack = json.loads(await ws.recv())
         if not ack.get("accepted"):
-            LOG.error("hello_ack abgelehnt: %s", ack.get("reason"))
+            LOG.error("hello_ack rejected: %s", ack.get("reason"))
             return False
         self.server_nonce = ack["server_nonce"]
         self.neg_kid = ack["auth_kid"]
@@ -132,7 +127,7 @@ class SimulatedDevice:
                   direction="c2s", device_id=self.device_id,
                   server_nonce=self.server_nonce, client_nonce=self.client_nonce)
         await self._send(ws, otacheck)
-        LOG.info("Handshake ok (kid=%s), ota_check gesendet", self.neg_kid)
+        LOG.info("handshake ok (kid=%s), ota_check sent", self.neg_kid)
         return True
 
     # ---- OTA download ------------------------------------------------------
@@ -171,11 +166,11 @@ class SimulatedDevice:
         res = await loop.run_in_executor(None, self._download_and_verify, msg)
         self.ota_result = res
         if res["ok"]:
-            LOG.info("OTA-Image verifiziert (size/crc32/sha256 ok) — 'flashe' …")
+            LOG.info("OTA image verified (size/crc32/sha256 ok) — 'flashing' …")
             await self._send(ws, self._ota_status(target, "applied", progress=100))
             self.fw_version = target  # 'reboot' into new version
         else:
-            LOG.error("OTA-Verifikation fehlgeschlagen: %s", res)
+            LOG.error("OTA verification failed: %s", res)
             await self._send(ws, self._ota_status(target, "failed",
                                                   error="verification_failed"))
         self.ota_done.set()
@@ -199,7 +194,7 @@ class SimulatedDevice:
         if not ok:
             reply["error"] = "auth_failed"
         else:
-            LOG.info("command '%s' angewandt (target_state=%s)",
+            LOG.info("command '%s' applied (target_state=%s)",
                      msg.get("command"), msg.get("target_state"))
         await self._send(ws, reply)
 
@@ -210,7 +205,7 @@ class SimulatedDevice:
                  "status": "applied" if ok else "rejected"}
         if ok:
             reply["readback"] = msg.get("dp", {})
-            LOG.info("dp_write angewandt: %s", msg.get("dp"))
+            LOG.info("dp_write applied: %s", msg.get("dp"))
         else:
             reply["errors"] = {"_msg": "auth_failed"}
         await self._send(ws, reply)
@@ -253,8 +248,8 @@ class SimulatedDevice:
             "dropped_count": 0, "overflow": False, "records": recs})
 
     def _hist_seed(self) -> None:
-        """1-Hz-Druck-Historie wie die Firmware (drucksensor_datenstruktur.md):
-        Samples als [seq, ts_ms, mbar, status]; Ring-Metadaten im Batch."""
+        """1 Hz pressure history like the firmware (drucksensor_datenstruktur.md):
+        samples as [seq, ts_ms, mbar, status]; ring metadata in the batch."""
         if getattr(self, "_hist_samples", None) is None:
             self._hist_samples = [
                 [seq, 1000 * seq, 2400 + seq, 0x0001] for seq in range(1, 6)
@@ -339,7 +334,7 @@ class SimulatedDevice:
             "log_read_prev": self._handle_log_read_prev,
             "history_read": self._handle_history_read,
             "log_ack_prev": self._handle_log_ack_prev,
-            "ota_cancel": lambda w, m: self._noop("ota_cancel empfangen"),
+            "ota_cancel": lambda w, m: self._noop("ota_cancel received"),
         }
         async for raw in ws:
             try:
@@ -348,7 +343,7 @@ class SimulatedDevice:
                 continue
             h = handlers.get(msg.get("type"))
             if h is None:
-                LOG.debug("unbehandelt: %s", msg.get("type"))
+                LOG.debug("unhandled: %s", msg.get("type"))
                 continue
             res = h(ws, msg)
             if asyncio.iscoroutine(res):
@@ -386,11 +381,11 @@ async def _main():
     ap.add_argument("--fw", default=os.environ.get("SIM_FW", "1.0.0"))
     ap.add_argument("--save-dir", default=os.environ.get("SIM_SAVE_DIR"))
     ap.add_argument("--ca", default=os.environ.get("SIM_CA"),
-                    help="CA-Zertifikat -> wss:// mit Server-Verifikation")
+                    help="CA certificate -> wss:// with server verification")
     ap.add_argument("--cert", default=os.environ.get("SIM_CERT"),
-                    help="Client-Zertifikat (mTLS)")
+                    help="client certificate (mTLS)")
     ap.add_argument("--key", default=os.environ.get("SIM_KEY"),
-                    help="Client-Key (mTLS)")
+                    help="client key (mTLS)")
     ap.add_argument("--key-password", default=os.environ.get("SIM_KEY_PASSWORD"))
     args = ap.parse_args()
 
@@ -405,7 +400,7 @@ async def _main():
     dev = SimulatedDevice(args.uri, device_id=args.device, serial=args.serial,
                           token=args.token, fw_version=args.fw, save_dir=args.save_dir,
                           ssl_context=ssl_ctx)
-    LOG.info("verbinde zu %s als %s (fw %s)", dev.uri, dev.device_id, dev.fw_version)
+    LOG.info("connecting to %s as %s (fw %s)", dev.uri, dev.device_id, dev.fw_version)
     while True:
         try:
             await dev.run()

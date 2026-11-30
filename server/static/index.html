@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (c) 2026 Melowsyne Unipessoal Lda -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -36,7 +38,7 @@
   .devsel { margin-left:auto; display:flex; align-items:center; gap:.5rem;
             font-size:.8rem; color:var(--mut); }
 
-  /* ---- Geraete-Uebersicht (Mehrgeraete-Betrieb) ---- */
+  /* ---- Device overview (multi-device operation) ---- */
   .devcards { display:flex; flex-wrap:wrap; gap:.75rem; margin-bottom:1rem; }
   .devcard { background:var(--surface); border:1px solid var(--line2);
              border-radius:10px; padding:.7rem .9rem; cursor:pointer;
@@ -96,7 +98,7 @@
   button { padding:.45rem .75rem; border-radius:8px; font-size:.82rem; cursor:pointer;
            background:var(--surface); color:var(--ink); border:1px solid var(--ink2); }
   button:hover { background:var(--ink); color:#fff; border-color:var(--ink); }
-  /* "Wie ein Button": sicht- und fuehlbarer Druckpunkt + Statusblitz. */
+  /* "Like a button": visible and tangible press point + status flash. */
   button:active:not(:disabled) { transform:translateY(1px) scale(.98);
     box-shadow:inset 0 2px 4px rgba(0,0,0,.25); }
   button.busy { opacity:.6; cursor:progress; }
@@ -327,8 +329,8 @@ function showRes(el, r){
 let DEVICES = [], FIRMWARE = [], CUR = null;   // CUR = selected device_id
 const dev = () => DEVICES.find(d=>d.device_id===CUR) || null;
 
-/* Einheitliche Anzeige: ALLE Geraete zeigen ihre volle 16-stellige
- * Hex-Seriennummer (kein FNT-xxxxxx-Kuerzel mehr). Fallback: device_id. */
+/* Uniform display: ALL devices show their full 16-digit hex serial
+ * number (no FNT-xxxxxx short form any more). Fallback: device_id. */
 const devLabel = d => (d.serial || "").toUpperCase() || d.device_id;
 
 /* ================= tabs (menu) ================= */
@@ -379,12 +381,12 @@ function renderTiles(){
    band (no second scale); its identity is carried by the legend and the
    crosshair tooltip, never by the fill alone. */
 const HIST = [];            // {i, t, p, r[, seq]} samples, server-fed, capped client-side
-let histLastI = 0;          // hoechste Insertion-ID, die wir schon haben —
-                            // Backfill (nachgetragene AELTERE Samples aus der
-                            // Geraete-Historie) hat eine NEUE i und kommt so
-                            // trotz aelterem t noch an.
+let histLastI = 0;          // highest insertion id we already have -
+                            // backfill (OLDER samples added later from the
+                            // device history) has a NEW i and thus still
+                            // arrives despite its older t.
 let rangeMin = 30;          // visible window in minutes
-const HIST_SEQS = new Set();  // Dedup nachgetragener Geraete-Samples
+const HIST_SEQS = new Set();  // dedup of backfilled device samples
 async function pollHistory(){
   if (!CUR) return;
   try{
@@ -397,8 +399,8 @@ async function pollHistory(){
         if (HIST_SEQS.has(s.seq)) continue;
         HIST_SEQS.add(s.seq);
       }
-      // nach t einsortieren (Backfill landet in der Vergangenheit) —
-      // chartDraw und die 90-s-Luecken-Regel verlangen aufsteigendes t.
+      // insert sorted by t (backfill lands in the past) -
+      // chartDraw and the 90 s gap rule require ascending t.
       let pos = HIST.length;
       while (pos > 0 && HIST[pos-1].t > s.t) pos--;
       HIST.splice(pos, 0, s);
@@ -588,9 +590,9 @@ const CMD = [
   { cmd:"restart",                    label:"Restart pump cycle", cls:"" },
   { cmd:"reboot",                     label:"Reboot device", cls:"danger" },
 ];
-/* Button-Interaktions-Feedback: waehrend der Anfrage deaktiviert (+ "…"),
- * danach blitzt Erfolg (gruen) bzw. Fehler (rot) direkt am Button auf.
- * Das Ergebnis-Feld (showRes) bleibt zusaetzlich erhalten. */
+/* Button interaction feedback: disabled during the request (+ "..."),
+ * afterwards success (green) or error (red) flashes on the button itself.
+ * The result field (showRes) is kept in addition. */
 async function pressBtn(b, run){
   if (b.disabled) return null;
   const old = b.textContent;
@@ -603,7 +605,7 @@ async function pressBtn(b, run){
   setTimeout(()=>b.classList.remove("flash-ok","flash-bad"), 1200);
   return r;
 }
-/* turn_on_duration mit N Schritten (30 s je Schritt) am Button b ausloesen. */
+/* Trigger turn_on_duration with N steps (30 s per step) on button b. */
 function sendDuration(b, res, steps){
   if (!Number.isFinite(steps) || steps < 1) {
     showRes(res, {status:400, data:{error:"duration must be >= 0.5 min"}});
@@ -624,10 +626,10 @@ function buildControls(){
       {device_id:CUR, command:c.cmd, ...(c.target?{target_state:c.target}:{})}))
       .then(r=>r&&showRes(res,r));
     row.appendChild(b); });
-  /* Presets 2/5/10 min (duration_steps = Minuten x 2). */
+  /* Presets 2/5/10 min (duration_steps = minutes x 2). */
   document.querySelectorAll("button.dpre").forEach(b=>
     b.onclick = ()=>sendDuration(b, res, Number(b.dataset.steps)));
-  /* Freie Eingabe in MINUTEN (halbe Minuten erlaubt -> x2 = 30-s-Schritte). */
+  /* Free input in MINUTES (half minutes allowed -> x2 = 30 s steps). */
   const durbtn = document.getElementById("durbtn");
   durbtn.onclick = ()=>sendDuration(durbtn, res,
     Math.round(Number(document.getElementById("dur").value) * 2));
@@ -650,7 +652,7 @@ function buildControls(){
     {device_id:CUR,command:"reboot"}))
     .then(r=>r&&showRes(document.getElementById("fwres"),r));
 }
-/* Laufender Timed-On-Status unter den Duration-Buttons (aus dem 3-s-Poll). */
+/* Running timed-on status below the duration buttons (from the 3 s poll). */
 function updateDurState(){
   const el = document.getElementById("durstate"); if (!el) return;
   const d = dev(); const dp = d?.dp || {};
@@ -674,13 +676,13 @@ function setControlsEnabled(on){
 function pickDevice(id){
   if (CUR===id) return;
   CUR = id;
-  localStorage.setItem("fountain.cur", id);   // Auswahl ueberlebt Reload
+  localStorage.setItem("fountain.cur", id);   // selection survives a reload
   HIST.length = 0; histLastI = 0; HIST_SEQS.clear();  // chart restarts per device
   renderAll(); pollHistory();
 }
 document.getElementById("devpick").onchange = e => pickDevice(e.target.value);
 
-/* Geraete-Kartenleiste: alle Fountainer mit Status, Klick = auswaehlen. */
+/* Device card bar: all Fountainers with status, click = select. */
 function renderDevCards(){
   const box = document.getElementById("devcards");
   box.innerHTML = DEVICES.map(d => `
@@ -722,7 +724,7 @@ async function refresh(){
     const opts = DEVICES.map(d=>`<option value="${d.device_id}">`
       + `${d.online?"●":"○"} ${devLabel(d)}</option>`).join("");
     if (pick.innerHTML !== opts){ pick.innerHTML = opts; }
-    if (CUR && !DEVICES.some(d=>d.device_id===CUR)) CUR = null;  // Geraet weg -> neu waehlen
+    if (CUR && !DEVICES.some(d=>d.device_id===CUR)) CUR = null;  // device gone -> pick again
     if (!CUR && DEVICES.length){
       const saved = localStorage.getItem("fountain.cur");
       CUR = DEVICES.some(d=>d.device_id===saved) ? saved : DEVICES[0].device_id;

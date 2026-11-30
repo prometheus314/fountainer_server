@@ -1,14 +1,9 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""S3 / S4 / S13 — schlechte Verbindung (Latenz, Jitter, Drosselung,
-Paket-Teilung, Funkloch), Flapping, Reconnect-Sturm. Alles ueber den
-ChaosProxy zwischen Geraet und Server."""
+"""S3 / S4 / S13 - bad link (latency, jitter, throttling, packet
+splitting, outage), flapping, reconnect storm. All of it via the
+ChaosProxy between device and server."""
 import asyncio
 import random
 import time
@@ -23,8 +18,8 @@ LOGS = [{"s": i, "u": 100 * i, "ev": 100 + i, "mod": 1, "lvl": 3, "t": "x" * 40}
 
 
 async def _s3_latency_ok():
-    # Watchdog-Fenster wie in Produktion (20 s): die erste Telemetrie kommt
-    # erst eine Latenz nach dem Handshake an.
+    # Watchdog window as in production (20 s): the first telemetry only
+    # arrives one latency after the handshake.
     async with Testbed(with_proxy=True, handshake_timeout_s=15, heartbeat_timeout_ms=20_000) as tb:
         tb.proxy.set(latency_s=1.0, jitter_s=0.2)
         dev = tb.make_dev()
@@ -37,7 +32,7 @@ async def _s3_latency_ok():
         assert res["status"] == "applied" and 1.8 <= rtt <= 4.9, rtt
         res = await tb.app.dp_write(DID, {"Fon_Max_On_Time": 240})
         assert res["status"] == "applied"
-        await asyncio.sleep(2.5)                     # Watchdog darf nicht kippen
+        await asyncio.sleep(2.5)                     # watchdog must not trip
         assert tb.state()["online"] is True and DID in tb.app.sessions
         stop.set(); task.cancel()
 
@@ -57,9 +52,9 @@ async def _s3_latency_timeout():
         with pytest.raises((asyncio.TimeoutError, TimeoutError)):
             await tb.app.command(DID, "set_state", target_state="Auto")
         dt = time.monotonic() - t0
-        assert 4.5 <= dt <= 6.5, dt                 # RPC-Timeout 5 s
-        # Die (verspaetete) Antwort trifft spaeter ein und wird verworfen,
-        # die Session bleibt bestehen.
+        assert 4.5 <= dt <= 6.5, dt                 # RPC timeout 5 s
+        # The (late) reply arrives later and is discarded, the session
+        # stays up.
         tb.proxy.set(latency_s=0.0)
         await asyncio.sleep(3.5)
         assert DID in tb.app.sessions and tb.state()["online"] is True
@@ -83,7 +78,7 @@ async def _s3_chunking_and_throttle():
         assert res["status"] == "applied"
         rep = await tb.app.dp_read(DID, [])
         assert rep["dp"]["Device_SW_Version"] == "1.0.0"
-        # 64 Records (~5 KiB) kommen gestueckelt und gedrosselt an.
+        # 64 records (~5 KiB) arrive fragmented and throttled.
         await wait_for(lambda: len(tb.state().get("logs", [])) >= 64, 15, what="64 log records")
         stop.set(); task.cancel()
 
@@ -93,9 +88,9 @@ def test_s3_packet_splitting_and_throttle_full_flow():
 
 
 async def _s3_blackhole_s2c_then_recover():
-    # Funkloch nur Richtung Server->Geraet: Telemetrie fliesst weiter (Watchdog
-    # zufrieden), aber log_read/history_read erreichen das Geraet nicht ->
-    # RPC-Timeout 10 s. Danach ist der Link wieder gut.
+    # Outage only in direction server->device: telemetry keeps flowing
+    # (watchdog happy), but log_read/history_read do not reach the device ->
+    # RPC timeout 10 s. Afterwards the link is good again.
     async with Testbed(with_proxy=True, heartbeat_timeout_ms=30_000, log_poll=0.2, hist_poll=0.2) as tb:
         dev = tb.make_dev(log_records=LOGS[:4])
         stop = asyncio.Event()
@@ -104,23 +99,23 @@ async def _s3_blackhole_s2c_then_recover():
         await wait_for(lambda: dev.counters.get("log_read", 0) >= 1 and
                        dev.counters.get("history_read", 0) >= 1, 5, what="first polls")
         tb.proxy.set(blackhole="s2c")
-        await asyncio.sleep(11.0)                   # > log_read/history_read Timeout
+        await asyncio.sleep(11.0)                   # > log_read/history_read timeout
         tb.proxy.set(blackhole=False)
         assert DID in tb.app.sessions and tb.state()["online"] is True, "watchdog kicked a device that kept sending"
         n_log = dev.counters.get("log_read", 0)
         n_hist = dev.counters.get("history_read", 0)
-        # Der im Funkloch abgeschickte Wiederholungs-Poll steckt noch bis zu
-        # einem vollen RPC-Timeout (10 s) fest; danach muessen beide Poller
-        # wieder liefern. Ohne Fix bleiben die Zaehler dauerhaft stehen.
+        # The retry poll sent during the outage is stuck for up to a full
+        # RPC timeout (10 s); after that both pollers must deliver again.
+        # Without the fix the counters stay put permanently.
         try:
             await wait_for(lambda: dev.counters.get("log_read", 0) > n_log and
                            dev.counters.get("history_read", 0) > n_hist, 13,
-                           what="log/history poller nach RPC-Timeout wieder aktiv")
+                           what="log/history pollers active again after RPC timeout")
         finally:
             stop.set(); task.cancel()
 
 
-# Behoben: S-03d (siehe FINDINGS.md)
+# Fixed: S-03d (see FINDINGS.md)
 def test_s3_blackhole_pollers_resume_after_link_recovers():
     run_async(_s3_blackhole_s2c_then_recover())
 
@@ -131,9 +126,9 @@ async def _s3_blackhole_both_watchdog():
         stop = asyncio.Event()
         task = asyncio.create_task(dev.run(stop=stop))
         await tb.wait_online()
-        tb.proxy.set(blackhole=True)                # Funkloch beide Richtungen
+        tb.proxy.set(blackhole=True)                # outage in both directions
         t0 = time.monotonic()
-        await tb.wait_offline(timeout=6)            # Watchdog (1.5 s Fenster) statt Ping-Timeout
+        await tb.wait_offline(timeout=6)            # watchdog (1.5 s window) instead of ping timeout
         assert time.monotonic() - t0 < 4.0
         tb.proxy.set(blackhole=False)
         task.cancel()
@@ -157,20 +152,20 @@ async def _s4_flapping():
         tb.app.srv._callbacks["__disconnect__"] = count_disc
         loop_task = asyncio.create_task(reconnect_forever(dev, stop, backoff_s=0.2))
         await tb.wait_online()
-        await asyncio.sleep(3.0)                    # Connect-Burst (Config-Fetch, erste Polls) abwarten
-        baseline_tasks = tb.task_count()            # Fussabdruck EINER stabilen Session
+        await asyncio.sleep(3.0)                    # wait out the connect burst (config fetch, first polls)
+        baseline_tasks = tb.task_count()            # footprint of ONE stable session
         tb.proxy.flap(1.0)
-        await asyncio.sleep(8.0)                    # ~8 Trennungen
+        await asyncio.sleep(8.0)                    # ~8 disconnects
         tb.proxy.flap(0)
         await tb.wait_online(timeout=5)
-        await asyncio.sleep(3.5)                    # alte Poller/Config-Fetches auslaufen lassen
+        await asyncio.sleep(3.5)                    # let old pollers/config fetches run out
         assert len(disconnects) >= 4, disconnects
         assert tb.proxy.stats.connections >= 5
         assert len(tb.app.sessions) == 1 and tb.state()["online"] is True
-        # Kommando geht nach dem Flapping durch.
+        # Command goes through after the flapping.
         res = await tb.app.command(DID, "set_state", target_state="Auto")
         assert res["status"] == "applied"
-        # Keine Task-Leaks: pro Session genau Poller/Watchdog, keine Leichen.
+        # No task leaks: per session exactly pollers/watchdog, no leftovers.
         leaked = tb.task_count() - baseline_tasks
         assert leaked <= 1, f"{leaked} tasks more than one stable session after flapping: {tb.task_names()}"
         stop.set()
@@ -191,7 +186,7 @@ async def _s13_reconnect_storm():
         devs = {did: tb.make_dev(did, via_proxy=False) for did in ids}
 
         async def storm(did):
-            # 4 Runden: verbinden, kurz halten, hart trennen; 5. Runde bleibt.
+            # 4 rounds: connect, hold briefly, hard-cut; the 5th round stays.
             for round_ in range(4):
                 d = tb.make_dev(did, via_proxy=False)
                 s = asyncio.Event()
@@ -209,7 +204,7 @@ async def _s13_reconnect_storm():
                        all(s.negotiated for s in tb.app.sessions.values()), 15, what="all online")
         dt = time.monotonic() - t0
         assert dt < 30, dt
-        # Jedes Geraet antwortet noch auf einen RPC.
+        # Every device still answers an RPC.
         results = await asyncio.gather(*(tb.app.command(d, "set_state", target_state="Auto") for d in ids))
         assert all(r["status"] == "applied" for r in results)
         for s in stops.values():

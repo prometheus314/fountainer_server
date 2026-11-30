@@ -1,17 +1,12 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""S6 / S7 / S8 / S9 / S14 — Doppel-Connect, kaputte Nachrichten, ueberlange
-Frames, Slow-Loris im Handshake, Replay/MAC/kid/Bearer, Clock-Skew.
+"""S6 / S7 / S8 / S9 / S14 - double connect, broken messages, oversized
+frames, slow loris in the handshake, replay/MAC/kid/bearer, clock skew.
 
-Die Faelle S-07a..g (siehe FINDINGS.md) waren im ersten Durchlauf als
-xfail(strict=True) markierte Befunde; seit dem Fix vom 07.11.2026 laufen sie
-als normale Regressionstests."""
+The cases S-07a..g (see FINDINGS.md) were findings marked
+xfail(strict=True) in the first run; since the fix they run as normal
+regression tests."""
 import asyncio
 import json
 
@@ -22,7 +17,7 @@ from robustness.conftest import Testbed, DID, TOKEN, run_async, wait_for
 
 
 async def _dev_session(tb, **kw):
-    """Verbundenes FaultyDevice ohne Telemetrie (fuer Roh-Frames)."""
+    """Connected FaultyDevice without telemetry (for raw frames)."""
     dev = tb.make_dev(via_proxy=False, **kw)
     stop = asyncio.Event()
     task = asyncio.create_task(dev.run(stop=stop, run_telemetry=False))
@@ -31,7 +26,7 @@ async def _dev_session(tb, **kw):
 
 
 async def _alive(tb, dev) -> bool:
-    """Session noch nutzbar? (Kommando-Roundtrip)"""
+    """Session still usable? (command round trip)"""
     try:
         res = await asyncio.wait_for(tb.app.command(DID, "set_state", target_state="Auto"), 3)
         return res["status"] == "applied"
@@ -51,7 +46,7 @@ async def _raw_after_handshake(frame, *, expect_alive=True):
             f"alive={alive} in_sessions={still} closed={dev.closed_code}"
 
 
-# ---- S7: Nachrichten nach dem Handshake --------------------------------------
+# ---- S7: messages after the handshake ----------------------------------------
 def test_s7_invalid_json_is_ignored():
     run_async(_raw_after_handshake("{this is not json"))
 
@@ -82,25 +77,25 @@ def test_s7_device_alert_missing_fields_tolerated():
     run_async(_raw_after_handshake(json.dumps({"v": 2, "type": "device_alert", "ts": 1})))
 
 
-# Behoben: S-07a (siehe FINDINGS.md)
+# Fixed: S-07a (see FINDINGS.md)
 def test_s7_json_array_does_not_kill_session():
     run_async(_raw_after_handshake("[1, 2, 3]"))
 
 
-# Behoben: S-07b (siehe FINDINGS.md)
+# Fixed: S-07b (see FINDINGS.md)
 def test_s7_dp_report_dp_as_list_does_not_kill_session():
     run_async(_raw_after_handshake(json.dumps({"v": 2, "type": "dp_report", "ts": 1, "dp": [1, 2]})))
 
 
-# Behoben: S-07c (siehe FINDINGS.md)
+# Fixed: S-07c (see FINDINGS.md)
 def test_s7_in_reply_to_unhashable_does_not_kill_session():
     run_async(_raw_after_handshake(json.dumps({"v": 2, "type": "command_result", "ts": 1,
                                                "in_reply_to": ["s-1"], "status": "applied"})))
 
 
-# ---- S7/S8: vor bzw. im Handshake -------------------------------------------------
+# ---- S7/S8: before / during the handshake -----------------------------------------
 async def _raw_pre_handshake(frames, *, expect_code, timeout=5.0, hello_first=False):
-    """Roh-WS-Client: optional gueltiges hello, dann frames; liefert den Close-Code."""
+    """Raw WS client: optionally a valid hello, then frames; checks the close code."""
     async with Testbed() as tb:
         headers = {"Authorization": f"Bearer {TOKEN}"}
         async with websockets.connect(f"{tb.direct_uri}?device_id={DID}", subprotocols=["fountain"],
@@ -150,24 +145,24 @@ def test_s9_proof_missing_auth_closed_4004():
                                  expect_code=4004, hello_first=True))
 
 
-# Behoben: S-07d (siehe FINDINGS.md)
+# Fixed: S-07d (see FINDINGS.md)
 def test_s7_garbage_hello_closed_4000():
     run_async(_raw_pre_handshake(["{garbage"], expect_code=4000))
 
 
-# Behoben: S-07e (siehe FINDINGS.md)
+# Fixed: S-07e (see FINDINGS.md)
 def test_s7_array_hello_closed_4000():
     run_async(_raw_pre_handshake(["[]"], expect_code=4000))
 
 
-# Behoben: S-07f (siehe FINDINGS.md)
+# Fixed: S-07f (see FINDINGS.md)
 def test_s7_hello_auth_kids_not_list_closed_4004():
     run_async(_raw_pre_handshake([json.dumps({"v": 1, "type": "hello", "ts": 1, "device_id": DID,
                                               "auth_schemes": ["hmac-sha256"], "auth_kids": 1})],
                                  expect_code=4004))
 
 
-# Behoben: S-07g (siehe FINDINGS.md)
+# Fixed: S-07g (see FINDINGS.md)
 def test_s9_proof_missing_envelope_fields_closed_4004():
     run_async(_raw_pre_handshake([json.dumps({"type": "ota_check", "msg_id": "c",
                                               "current_version": "1.0.0",
@@ -175,7 +170,7 @@ def test_s9_proof_missing_envelope_fields_closed_4004():
                                  expect_code=4004, hello_first=True))
 
 
-# ---- S8: ueberlange Frames -----------------------------------------------------------
+# ---- S8: oversized frames ------------------------------------------------------------
 async def _s8_oversize_frame():
     async with Testbed() as tb:
         dev, stop, task = await _dev_session(tb)
@@ -185,7 +180,7 @@ async def _s8_oversize_frame():
         assert dev.closed_code == 1009, dev.closed_code
         await tb.wait_offline()
         task.cancel()
-        # Server stabil: normaler Reconnect funktioniert.
+        # Server stable: a normal reconnect works.
         dev2 = tb.make_dev(via_proxy=False)
         s2 = asyncio.Event()
         t2 = asyncio.create_task(dev2.run(stop=s2))
@@ -248,9 +243,9 @@ def test_s9_production_pump_id_not_in_test_registry():
 async def _replayed_proof_after_session_ignored():
     async with Testbed() as tb:
         dev, stop, task = await _dev_session(tb)
-        # Denselben (bereits akzeptierten) signierten ota_check erneut senden:
-        # nach dem Handshake werden c2s-Nachrichten nicht mehr verifiziert
-        # (scope=control schuetzt nur s2c); der Replay wird ignoriert.
+        # Send the same (already accepted) signed ota_check again: after the
+        # handshake c2s messages are no longer verified (scope=control
+        # protects s2c only); the replay is ignored.
         from fountain_proto import auth
         replay = {"v": 2, "type": "ota_check", "ts": 1, "msg_id": "chk-1",
                   "serial": dev.serial, "current_version": dev.fw_version}
@@ -267,7 +262,7 @@ def test_s9_replayed_session_proof_after_handshake_is_ignored():
     run_async(_replayed_proof_after_session_ignored())
 
 
-# ---- S14: Clock-Skew ------------------------------------------------------------------------
+# ---- S14: clock skew ------------------------------------------------------------------------
 async def _clock_skew(ms):
     async with Testbed() as tb:
         dev, stop, task = await _dev_session(tb, clock_skew_ms=ms)
@@ -277,8 +272,8 @@ async def _clock_skew(ms):
 
 
 def test_s14_clock_skew_plus_1h_accepted():
-    """Dokumentiert: ts geht in die MAC ein, wird aber nicht gegen die Serverzeit
-    geprueft (kein Zeitfenster) — Replay-Schutz ist allein der seq-Zaehler."""
+    """Documented: ts goes into the MAC but is not checked against the server
+    time (no time window) - replay protection is solely the seq counter."""
     run_async(_clock_skew(3_600_000))
 
 
@@ -286,7 +281,7 @@ def test_s14_clock_skew_minus_1h_accepted():
     run_async(_clock_skew(-3_600_000))
 
 
-# ---- S6: Doppel-Connect ---------------------------------------------------------------------
+# ---- S6: double connect ---------------------------------------------------------------------
 async def _double_connect():
     async with Testbed() as tb:
         a = tb.make_dev(via_proxy=False)

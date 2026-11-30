@@ -1,0 +1,17 @@
+Fountainer Server
+Copyright 2026 Melowsyne Unipessoal Lda
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The software is provided "AS IS", without warranties or conditions of any kind;
+in no event shall the copyright holder be liable for any damages (see sections 7 and 8 of the license).
+"Melowsyne" and "Fountainer" are names of Melowsyne Unipessoal Lda; the license grants no trademark rights.
+
+Third-party components:
+- None are bundled or vendored in this repository.
+
+Runtime/test dependencies installed separately via pip (requirements.txt), not distributed here:
+- websockets (BSD-3-Clause)
+- aiohttp (Apache-2.0)
+- pytest (MIT), pytest-timeout (MIT) - tests only
+- The Docker image is based on python:3.12-slim (Python Software Foundation License,
+  Debian packages under their respective licenses).

@@ -130,20 +130,6 @@
   "persist": "VOLATILE",
   "unit": "s"
  },
- "Ambient_Temperature": {
-  "type": "F32",
-  "access": "RO",
-  "persist": "VOLATILE",
-  "unit": "\u00b0C",
-  "dec": 1
- },
- "Ambient_Humidity": {
-  "type": "F32",
-  "access": "RO",
-  "persist": "VOLATILE",
-  "unit": "%rH",
-  "dec": 1
- },
  "Fon_Current_Pressure": {
   "type": "F32",
   "access": "RO",
@@ -255,6 +241,11 @@
   "unit": "mV"
  },
  "Fon_Fault_Ack": {
+  "type": "U8",
+  "access": "RW",
+  "persist": "VOLATILE"
+ },
+ "Fon_Pump_Command": {
   "type": "U8",
   "access": "RW",
   "persist": "VOLATILE"
@@ -588,6 +579,103 @@
  },
  "Pressure_Hist_Highwater": {
   "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Enabled": {
+  "type": "BOOL",
+  "access": "RW",
+  "persist": "NVS",
+  "map": "onoff"
+ },
+ "Can_Node_Id": {
+  "type": "U8",
+  "access": "RW",
+  "persist": "NVS"
+ },
+ "Can_Bitrate": {
+  "type": "U16",
+  "access": "RW",
+  "persist": "NVS",
+  "unit": "kbit/s"
+ },
+ "Can_Heartbeat_Ms": {
+  "type": "U16",
+  "access": "RW",
+  "persist": "NVS",
+  "unit": "ms"
+ },
+ "Can_Loopback": {
+  "type": "BOOL",
+  "access": "RW",
+  "persist": "VOLATILE",
+  "map": "onoff"
+ },
+ "Can_Master_Timeout_Ms": {
+  "type": "U16",
+  "access": "RW",
+  "persist": "NVS",
+  "unit": "ms"
+ },
+ "Can_Master_Active": {
+  "type": "BOOL",
+  "access": "RO",
+  "persist": "VOLATILE",
+  "map": "onoff"
+ },
+ "Can_Master_Age_S": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE",
+  "unit": "s"
+ },
+ "Can_Nmt_State": {
+  "type": "U8",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Sdo_Count": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Pdo_Tx_Count": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Pdo_Rx_Count": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Emcy_Count": {
+  "type": "U16",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_State": {
+  "type": "ENUM",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Rx_Frames": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Tx_Frames": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Bus_Errors": {
+  "type": "U32",
+  "access": "RO",
+  "persist": "VOLATILE"
+ },
+ "Can_Bus_Off_Count": {
+  "type": "U16",
   "access": "RO",
   "persist": "VOLATILE"
  },

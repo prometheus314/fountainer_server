@@ -1,0 +1,62 @@
+graph LR
+  linkStyle default fill:#ffffff
+
+  subgraph diagram ["Component View: Fountainer Server - WSS device server"]
+    style diagram fill:#ffffff,stroke:#ffffff
+
+    3["<div style='font-weight: bold'>Fountainer device</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>ESP32-S3 pump controller<br />(firmware in the sister<br />repo).</div>"]
+    style 3 fill:#6b6b6b,stroke:#4a4a4a,color:#ffffff
+
+    subgraph 5 ["Fountainer Server"]
+      style 5 fill:#ffffff,stroke:#0b4884,color:#0b4884
+
+      subgraph 7 ["WSS device server"]
+        style 7 fill:#ffffff,stroke:#2e6295,color:#2e6295
+
+        10["<div style='font-weight: bold'>fountain_proto.server</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>FountainServer: WebSocket<br />endpoint /ws, bearer check,<br />heartbeat watchdog.</div>"]
+        style 10 fill:#85bbf0,stroke:#5d82a8,color:#000000
+        11["<div style='font-weight: bold'>fountain_proto.session</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>DeviceSession: handshake,<br />signing/verification,<br />request/response correlation.</div>"]
+        style 11 fill:#85bbf0,stroke:#5d82a8,color:#000000
+        12["<div style='font-weight: bold'>fountain_proto.auth</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>HMAC-SHA256 over the<br />canonical body, anti-replay.</div>"]
+        style 12 fill:#85bbf0,stroke:#5d82a8,color:#000000
+        13["<div style='font-weight: bold'>fountain_proto.envelope</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>Builds wire messages from<br />body and envelope fields.</div>"]
+        style 13 fill:#85bbf0,stroke:#5d82a8,color:#000000
+        14["<div style='font-weight: bold'>fountain_proto.catalog</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>Datapoint catalog (type,<br />access, limits).</div>"]
+        style 14 fill:#85bbf0,stroke:#5d82a8,color:#000000
+        15["<div style='font-weight: bold'>fountain_proto.devices</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>DeviceRegistry: device_id -><br />bearer token, HMAC keys<br />(kid), ota_hold.</div>"]
+        style 15 fill:#85bbf0,stroke:#5d82a8,color:#000000
+        8["<div style='font-weight: bold'>server.app</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>FountainAppServer: wires up<br />protocol, OTA, telemetry<br />shadow, control API and<br />pollers.</div>"]
+        style 8 fill:#85bbf0,stroke:#5d82a8,color:#000000
+        9["<div style='font-weight: bold'>server.ota</div><div style='font-size: 70%; margin-top: 0px'>[Component: Python]</div><div style='font-size: 80%; margin-top:10px'>FirmwareStore: scans<br />FIRMWARE_UPDATES, version<br />from file name,<br />size/crc32/sha256.</div>"]
+        style 9 fill:#85bbf0,stroke:#5d82a8,color:#000000
+      end
+
+      16["<div style='font-weight: bold'>HTTPS firmware server</div><div style='font-size: 70%; margin-top: 0px'>[Container: Python, http.server]</div><div style='font-size: 80%; margin-top:10px'>server.http_firmware: serves<br />the *.bin files for the OTA<br />download (optional TLS/mTLS).</div>"]
+      style 16 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      18["<div style='font-weight: bold'>Admin web</div><div style='font-size: 70%; margin-top: 0px'>[Container: Python, aiohttp]</div><div style='font-size: 80%; margin-top:10px'>server.web: login, dashboard,<br />REST API for the RPC buttons<br />(/api/...).</div>"]
+      style 18 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      20[("<div style='font-weight: bold'>devices.json</div><div style='font-size: 70%; margin-top: 0px'>[Container: JSON file]</div><div style='font-size: 80%; margin-top:10px'>Device registry (bearer<br />token, HMAC keys per kid).</div>")]
+      style 20 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      21[("<div style='font-weight: bold'>DEVICE_LOGS</div><div style='font-size: 70%; margin-top: 0px'>[Container: Directory]</div><div style='font-size: 80%; margin-top:10px'>Pulled device logs, JSONL per<br />device_id/boot_id.</div>")]
+      style 21 fill:#438dd5,stroke:#2e6295,color:#ffffff
+      22[("<div style='font-weight: bold'>FIRMWARE_UPDATES</div><div style='font-size: 70%; margin-top: 0px'>[Container: Directory]</div><div style='font-size: 80%; margin-top:10px'>OTA images (*.bin), version<br />in the file name.</div>")]
+      style 22 fill:#438dd5,stroke:#2e6295,color:#ffffff
+    end
+
+    3-. "<div>Downloads firmware image</div><div style='font-size: 70%'>[HTTPS :8080 (mTLS)]</div>" .->16
+    16-. "<div>Reads *.bin</div><div style='font-size: 70%'></div>" .->22
+    18-. "<div>Control API, device shadow</div><div style='font-size: 70%'></div>" .->8
+    8-. "<div>Registers callbacks, sends<br />RPCs</div><div style='font-size: 70%'></div>" .->10
+    8-. "<div>Selects update for ota_check</div><div style='font-size: 70%'></div>" .->9
+    8-. "<div>Starts download server</div><div style='font-size: 70%'></div>" .->16
+    8-. "<div>Writes JSONL</div><div style='font-size: 70%'></div>" .->21
+    8-. "<div>Labels/plausibility</div><div style='font-size: 70%'></div>" .->14
+    10-. "<div>Checks bearer token</div><div style='font-size: 70%'></div>" .->15
+    10-. "<div>Creates one per connection</div><div style='font-size: 70%'></div>" .->11
+    11-. "<div>Signs/verifies</div><div style='font-size: 70%'></div>" .->12
+    11-. "<div>Builds messages</div><div style='font-size: 70%'></div>" .->13
+    15-. "<div>Loads</div><div style='font-size: 70%'></div>" .->20
+    9-. "<div>Scans</div><div style='font-size: 70%'></div>" .->22
+    3-. "<div>WSS /ws</div><div style='font-size: 70%'>[mTLS + HMAC]</div>" .->10
+
+  end

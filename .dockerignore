@@ -8,14 +8,19 @@ data/
 .env
 .pytest_cache/
 
-# Laufzeitdaten — gehoeren nicht ins Image (Sessions enthalten Tokens;
-# devices.json und FIRMWARE_UPDATES werden per Volume gemountet).
+# Runtime data — does not belong in the image (sessions contain tokens;
+# devices.json and FIRMWARE_UPDATES are mounted as volumes).
 .admin_sessions.json
 DEVICE_LOGS/
 FIRMWARE_UPDATES/*.bin
 
-# Host-Skripte / Tests — im Container nicht benoetigt.
+# Host scripts / tests — not needed in the container.
 start.sh
 stop.sh
 tests/
 esp_client_simulator.py
+
+# Internal operating data/docs — never in the image (devices.json comes via volume).
+devices.json
+README_PRIVAT.md
+docs/

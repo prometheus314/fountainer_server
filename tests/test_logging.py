@@ -1,12 +1,7 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""Device-log pull (Logging_v1.md, work package 3): signed log_read ->
+"""Device-log pull (Logging_v1.md): signed log_read ->
 log_batch, the app's poller stores records (UI shadow + JSONL) and tracks
 last_seq; log_read_prev reports 'not available' while the flash tier is off.
 """

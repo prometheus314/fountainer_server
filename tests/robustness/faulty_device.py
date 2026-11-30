@@ -1,38 +1,33 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""FaultyDevice — SimulatedDevice mit Fehler-Hooks fuer die Robustheitstests.
+"""FaultyDevice - SimulatedDevice with fault hooks for the robustness tests.
 
-Erbt das komplette v2.2-Verhalten (Handshake, Session-Proof, Telemetrie,
-signierte Antworten) und erlaubt gezielte Abweichungen:
+Inherits the complete v2.2 behaviour (handshake, session proof, telemetry,
+signed replies) and allows targeted deviations:
 
-  * ota_abort="after_downloading"  WS nach ota_status=downloading hart trennen
-  * ota_abort="partial"            nur die ersten ota_partial_bytes laden, dann
-                                   TCP trennen (Download-Abbruch Richtung HTTP)
-  * ota_ignore=True                ota_available nicht beantworten (Geraet
-                                   bleibt stumm, z. B. nach fehlgeschlagener OTA)
-  * silent=True                    keine Heartbeats/dp_reports senden
-  * clock_skew_ms                  ts aller Nachrichten verschieben
-  * proof_seq                      seq des Session-Proofs (Replay: 0 / negativ)
-  * proof_bad_mac / proof_bad_kid  Session-Proof absichtlich falsch signieren
-  * log_records                    eigener Log-Ring (Liste von Records)
-  * hist_samples                   eigene Druck-Historie [[seq, ts, mbar, st], ...]
-  * boot_id                        boot_id fuer log_batch/history_batch
-  * close_on=<type>                WS direkt NACH dem Senden einer Antwort
-                                   dieses Typs trennen (Abbruch bei log_batch,
+  * ota_abort="after_downloading"  hard-cut the WS after ota_status=downloading
+  * ota_abort="partial"            load only the first ota_partial_bytes, then
+                                   cut TCP (download abort on the HTTP side)
+  * ota_ignore=True                do not answer ota_available (device stays
+                                   silent, e.g. after a failed OTA)
+  * silent=True                    send no heartbeats/dp_reports
+  * clock_skew_ms                  shift the ts of all messages
+  * proof_seq                      seq of the session proof (replay: 0 / negative)
+  * proof_bad_mac / proof_bad_kid  deliberately sign the session proof wrongly
+  * log_records                    custom log ring (list of records)
+  * hist_samples                   custom pressure history [[seq, ts, mbar, st], ...]
+  * boot_id                        boot_id for log_batch/history_batch
+  * close_on=<type>                cut the WS right AFTER sending a reply of
+                                   this type (abort at log_batch,
                                    history_batch, dp_report, command_result)
-  * drop_on=<type>                 beim EMPFANG dieses Typs sofort trennen,
-                                   ohne zu antworten (RPC bleibt offen)
-  * raw_send(text)                 beliebigen Frame senden (kaputtes JSON,
-                                   falsche Typen, ueberlange Frames)
+  * drop_on=<type>                 cut immediately on RECEIPT of this type,
+                                   without answering (RPC stays pending)
+  * raw_send(text)                 send an arbitrary frame (broken JSON,
+                                   wrong types, oversized frames)
 
-Beobachtbarkeit: counters[<type>] zaehlt empfangene s2c-Nachrichten je Typ,
-closed_code/closed_reason halten den letzten Close-Code des Servers.
+Observability: counters[<type>] counts received s2c messages per type,
+closed_code/closed_reason hold the server's last close code.
 """
 from __future__ import annotations
 
@@ -78,15 +73,15 @@ class FaultyDevice(SimulatedDevice):
         self.connected = asyncio.Event()
         self.ota_downloading = asyncio.Event()
 
-    # ---- Hilfen ---------------------------------------------------------------
+    # ---- Helpers --------------------------------------------------------------
     def _ts(self) -> int:
         return _now_ms() + self.clock_skew_ms
 
     async def _send(self, ws, msg: dict) -> None:
-        # Skew nur auf UNSIGNIERTE Nachrichten anwenden: signierte (Session-
-        # Proof) tragen ts bereits aus _ts() und ts geht in die MAC ein — ein
-        # erneutes Stempeln nach einem Millisekunden-Tick ergab mac_mismatch
-        # (Flake in test_s14_clock_skew_*).
+        # Apply the skew to UNSIGNED messages only: signed ones (session
+        # proof) already carry ts from _ts() and ts goes into the MAC -
+        # stamping again after a millisecond tick caused mac_mismatch
+        # (flake in test_s14_clock_skew_*).
         if "ts" in msg and self.clock_skew_ms and "auth" not in msg:
             msg["ts"] = self._ts()
         await ws.send(json.dumps(msg))
@@ -98,20 +93,20 @@ class FaultyDevice(SimulatedDevice):
         await self.ws.send(text)
 
     def hard_close(self) -> None:
-        """TCP sofort abbrechen (kein Close-Frame) — wie Stromausfall/Funkloch."""
+        """Abort TCP immediately (no close frame) - like a power/radio outage."""
         if self.ws is not None:
             try:
                 self.ws.transport.abort()
             except Exception:
                 pass
 
-    # ---- Handshake mit Fehler-Hooks -------------------------------------------
+    # ---- Handshake with fault hooks -------------------------------------------
     async def _handshake(self, ws) -> bool:
         self.ws = ws
-        # Wie die Firmware: Anti-Replay-Zaehler und c2s-seq sind SESSION-lokal
-        # (der Server beginnt je Verbindung bei seq 1). Ein wiederverwendetes
-        # Geraeteobjekt darf sonst nach dem Reconnect keine signierte s2c-
-        # Nachricht mehr akzeptieren.
+        # Like the firmware: anti-replay counter and c2s seq are SESSION-local
+        # (the server starts at seq 1 per connection). Otherwise a reused
+        # device object would not accept any signed s2c message after the
+        # reconnect.
         self._s2c_replay = auth.AntiReplay()
         self._c2s_seq = 0
         import base64, secrets
@@ -142,9 +137,9 @@ class FaultyDevice(SimulatedDevice):
         self.connected.set()
         return True
 
-    # ---- OTA mit Fehler-Hooks --------------------------------------------------
+    # ---- OTA with fault hooks --------------------------------------------------
     def _download_partial(self, url: str) -> int:
-        """Rohes HTTP GET, liest nur ota_partial_bytes und bricht den TCP ab."""
+        """Raw HTTP GET, reads only ota_partial_bytes and aborts the TCP."""
         u = urllib.parse.urlsplit(url)
         s = socket.create_connection((u.hostname, u.port), timeout=5)
         s.sendall(f"GET {u.path} HTTP/1.1\r\nHost: {u.hostname}\r\nConnection: close\r\n\r\n".encode())
@@ -161,7 +156,7 @@ class FaultyDevice(SimulatedDevice):
     async def _handle_ota_available(self, ws, msg: dict) -> None:
         if self.ota_ignore:
             return
-        if not self._verify_s2c(msg):          # genau EINMAL pruefen (Anti-Replay!)
+        if not self._verify_s2c(msg):          # verify exactly ONCE (anti-replay!)
             return
         target = msg.get("target_version")
         await self._send(ws, self._ota_status(target, "downloading", progress=10))
@@ -186,7 +181,7 @@ class FaultyDevice(SimulatedDevice):
             await self._send(ws, self._ota_status(target, "failed", error="verification_failed"))
         self.ota_done.set()
 
-    # ---- Historie/Log mit eigenem boot_id ---------------------------------------
+    # ---- History/log with custom boot_id ----------------------------------------
     async def _handle_history_read(self, ws, msg: dict) -> None:
         if not self._verify_s2c(msg):
             return
@@ -208,7 +203,7 @@ class FaultyDevice(SimulatedDevice):
         super()._log_seed()
         self._log_boot_id = self.boot_id
 
-    # ---- Empfang: Zaehler + Close-Code -----------------------------------------
+    # ---- Receive: counters + close code ----------------------------------------
     async def _rx_loop(self, ws, stop: asyncio.Event) -> None:
         handlers = {
             "ota_available": self._handle_ota_available,
@@ -281,10 +276,10 @@ class FaultyDevice(SimulatedDevice):
 
 async def reconnect_forever(dev: FaultyDevice, stop: asyncio.Event, *,
                             backoff_s: float = 0.2, on_attempt=None) -> int:
-    """Reconnect-Schleife wie die Firmware (kurzer Backoff fuer Tests).
-    Jeder Lauf bekommt ein eigenes Stop-Event (run() setzt es selbst beim
-    Verbindungsende); das aeussere stop beendet die Schleife.
-    Liefert die Zahl der Verbindungsversuche."""
+    """Reconnect loop like the firmware (short backoff for tests).
+    Every run gets its own stop event (run() sets it itself when the
+    connection ends); the outer stop ends the loop.
+    Returns the number of connection attempts."""
     attempts = 0
     while not stop.is_set():
         attempts += 1
@@ -298,7 +293,7 @@ async def reconnect_forever(dev: FaultyDevice, stop: asyncio.Event, *,
         relay = asyncio.create_task(_relay())
         try:
             await dev.run(stop=run_stop)
-        except Exception:  # noqa: BLE001 — alles ausser Stop ist ein Reconnect-Grund
+        except Exception:  # noqa: BLE001 - anything but stop is a reason to reconnect
             pass
         finally:
             relay.cancel()

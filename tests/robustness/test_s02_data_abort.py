@@ -1,13 +1,8 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
-"""S2 / S11 — Verbindungsabbruch waehrend der Datenuebermittlung
-(dp_report, log_batch, history_batch) und offene RPCs beim Abbruch."""
+"""S2 / S11 - connection abort during data transfer
+(dp_report, log_batch, history_batch) and pending RPCs at the abort."""
 import asyncio
 import json
 import time
@@ -34,21 +29,21 @@ async def _s2_abort_after_log_batch_then_reconnect():
         stop = asyncio.Event()
         task = asyncio.create_task(dev.run(stop=stop))
         await tb.wait_online()
-        await tb.wait_offline(timeout=6)          # Abbruch direkt nach log_batch
+        await tb.wait_offline(timeout=6)          # abort right after log_batch
         task.cancel()
         recs1 = _jsonl_records(tb)
         assert tb.state()["online"] is False
-        # Reconnect (gleicher boot_id, gleicher Ring).
+        # Reconnect (same boot_id, same ring).
         dev2 = tb.make_dev(log_records=LOGS, hist_samples=HIST)
         stop2 = asyncio.Event()
         t2 = asyncio.create_task(dev2.run(stop=stop2))
         await tb.wait_online()
         await wait_for(lambda: dev2.counters.get("log_read", 0) >= 2, 5, what="log polls")
         await wait_for(lambda: len(tb.state().get("hist", [])) >= 5, 5, what="hist")
-        # Server lebt, Kommando geht durch.
+        # Server is alive, command goes through.
         res = await tb.app.command(DID, "set_state", target_state="Auto")
         assert res["status"] == "applied"
-        # Historie: Cursor im Device-State -> keine doppelten Samples.
+        # History: cursor in the device state -> no duplicate samples.
         seqs = [h["seq"] for h in tb.state()["hist"] if "seq" in h]
         assert seqs == sorted(set(seqs)), f"duplicate history samples: {seqs}"
         stop2.set(); t2.cancel()
@@ -68,7 +63,7 @@ async def _s2_no_duplicate_log_records():
         await wait_for(lambda: len(_jsonl_records(tb)) >= len(LOGS), 6, what="first poll stored")
         dev.hard_close(); task.cancel()
         await tb.wait_offline()
-        # Reconnect, gleicher boot_id, Ring unveraendert (kein neuer Record).
+        # Reconnect, same boot_id, ring unchanged (no new record).
         dev2 = tb.make_dev(log_records=LOGS)
         stop2 = asyncio.Event()
         t2 = asyncio.create_task(dev2.run(stop=stop2))
@@ -82,7 +77,7 @@ async def _s2_no_duplicate_log_records():
             f"log records duplicated after reconnect: {len(keys)} rows, {len(set(keys))} unique"
 
 
-# Behoben: S-02b (siehe FINDINGS.md)
+# Fixed: S-02b (see FINDINGS.md)
 def test_s2_log_records_not_duplicated_after_reconnect():
     run_async(_s2_no_duplicate_log_records())
 
@@ -121,14 +116,14 @@ async def _s2_abort_after_dp_report():
         await tb.wait_online()
         await tb.wait_offline(timeout=5)
         task.cancel()
-        assert tb.state().get("dp", {}).get("Fon_Current_Pressure") == 2.7  # letzter Stand bleibt sichtbar
+        assert tb.state().get("dp", {}).get("Fon_Current_Pressure") == 2.7  # last state stays visible
         dev2 = tb.make_dev()
         stop2 = asyncio.Event()
         t2 = asyncio.create_task(dev2.run(stop=stop2))
         await tb.wait_online()
-        # Frische Session loescht den Schatten (kein Stale-Wert nach Neustart) ...
+        # A fresh session clears the shadow (no stale value after a restart) ...
         await wait_for(lambda: tb.state().get("online") is True, 3)
-        # ... und fuellt ihn mit Live-Daten neu.
+        # ... and refills it with live data.
         await wait_for(lambda: tb.state().get("dp", {}).get("Fon_Current_Pressure") == 2.7, 3,
                        what="dp refilled")
         stop2.set(); t2.cancel()
@@ -153,6 +148,6 @@ async def _s11_pending_rpc_on_abort():
         assert dt < 2.0, f"pending RPC only failed after {dt:.1f} s (full request timeout)"
 
 
-# Behoben: S-11 (siehe FINDINGS.md)
+# Fixed: S-11 (see FINDINGS.md)
 def test_s11_pending_rpc_fails_fast_on_disconnect():
     run_async(_s11_pending_rpc_on_abort())

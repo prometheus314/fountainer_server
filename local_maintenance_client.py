@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-"""local_maintenance_client.py — Wartungszugang zum LOKALEN WSS-Server eines
-Fountainer-Geraets (firmware_server.md; Umsetzungsplan AP7).
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
+"""local_maintenance_client.py — maintenance access to the LOCAL WSS server of a
+Fountainer device (firmware_server.md).
 
-    python3 local_maintenance_client.py --host <geraete-ip> [--read Name ...]
-    python3 local_maintenance_client.py --host <ip> --full        # Voll-Snapshot
-    python3 local_maintenance_client.py --host <ip> --write K=V   # Read-only: "rejected"
+    python3 local_maintenance_client.py --host <device-ip> [--read Name ...]
+    python3 local_maintenance_client.py --host <ip> --full        # full snapshot
+    python3 local_maintenance_client.py --host <ip> --write K=V   # read-only: "rejected"
 
-Rollen: Transport-CLIENT (websockets.connect), aber Fountain-SERVER — die
-bestehende fountain_proto.DeviceSession macht den kompletten Handshake
-(hello -> hello_ack -> ota_check-Proof verifizieren -> ota_none) unveraendert.
+Roles: transport CLIENT (websockets.connect), but Fountain SERVER — the
+existing fountain_proto.DeviceSession performs the complete handshake
+(hello -> hello_ack -> verify ota_check proof -> ota_none) unchanged.
 
-Abweichungen vom Cloud-Server (dokumentiert im Umsetzungsplan):
-- Port 4443, KEIN Bearer-Header, keine device_id-Query (Identitaet via mTLS
-  + hello des Geraets).
-- CA-Pinning, aber KEINE Hostname-Verifikation (Geraete-IP ist DHCP-
-  dynamisch; SAN traegt nur den optionalen mDNS-Namen <device_id>.local).
+Differences from the cloud server:
+- Port 4443, NO bearer header, no device_id query (identity via mTLS
+  + the device's hello).
+- CA pinning, but NO hostname verification (the device IP is assigned by
+  DHCP; the SAN only carries the optional mDNS name <device_id>.local).
 """
 import argparse
 import asyncio
@@ -36,13 +37,13 @@ CA_DIR = ROOT.parent / "DO_NOT_COMMIT" / "CA"
 
 def tls_context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
     ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=str(ca))
-    ctx.check_hostname = False           # CA-Pinning statt Hostname (s. o.)
+    ctx.check_hostname = False           # CA pinning instead of hostname (see above)
     ctx.load_cert_chain(str(cert), str(key))
     return ctx
 
 
 async def recv_loop(ws, sess: DeviceSession):
-    """Wie FountainServer._recv_loop — loest die _pending-Futures auf."""
+    """Like FountainServer._recv_loop — resolves the _pending futures."""
     try:
         async for raw in ws:
             try:
@@ -64,17 +65,17 @@ async def main() -> int:
     ap.add_argument("--cert", default=str(CA_DIR / "clients" / "service-tool-01.crt"))
     ap.add_argument("--key", default=str(CA_DIR / "clients" / "service-tool-01.key"))
     ap.add_argument("--read", nargs="*", metavar="NAME",
-                    help="benannte Datenpunkte lesen")
-    ap.add_argument("--full", action="store_true", help="Voll-Snapshot lesen")
-    ap.add_argument("--write", metavar="K=V", help="dp_write (Read-only: rejected)")
-    ap.add_argument("--command", metavar="NAME", help="command (Read-only: rejected)")
+                    help="read named datapoints")
+    ap.add_argument("--full", action="store_true", help="read a full snapshot")
+    ap.add_argument("--write", metavar="K=V", help="dp_write (read-only: rejected)")
+    ap.add_argument("--command", metavar="NAME", help="command (read-only: rejected)")
     ap.add_argument("--history", nargs="?", const=0, type=int, metavar="SINCE_SEQ",
-                    help="Druck-Historie lesen (1-Hz-Samples ab SINCE_SEQ)")
+                    help="read the pressure history (1 Hz samples from SINCE_SEQ)")
     args = ap.parse_args()
 
     device = DeviceRegistry.from_json(args.registry).get(args.device)
     if device is None:
-        print(f"FEHLER: {args.device} nicht in {args.registry}", file=sys.stderr)
+        print(f"ERROR: {args.device} not in {args.registry}", file=sys.stderr)
         return 2
 
     uri = f"wss://{args.host}:{args.port}/ws"
@@ -83,9 +84,9 @@ async def main() -> int:
                                   max_size=65536, open_timeout=30) as ws:
         sess = DeviceSession(ws, device)
         if not await sess.handshake():
-            print("FEHLER: Fountain-Handshake fehlgeschlagen", file=sys.stderr)
+            print("ERROR: Fountain handshake failed", file=sys.stderr)
             return 1
-        print(f"verbunden: {args.device} @ {uri} (Session running)")
+        print(f"connected: {args.device} @ {uri} (session running)")
         loop_task = asyncio.create_task(recv_loop(ws, sess))
         try:
             if args.read is not None:
@@ -94,7 +95,7 @@ async def main() -> int:
             if args.full:
                 rep = await sess.dp_read([])
                 dp = rep.get("dp", {})
-                print(f"Voll-Snapshot: {len(dp)} Datenpunkte")
+                print(f"full snapshot: {len(dp)} datapoints")
                 print(json.dumps(dp, indent=2, sort_keys=True))
             if args.write:
                 k, _, v = args.write.partition("=")

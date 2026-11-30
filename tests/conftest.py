@@ -1,15 +1,18 @@
-# Copyright (c) 2026 Melowsyne Unipessoal Lda, All Rights Reserved.
-#
-# This source code is proprietary. No license is granted to use, copy,
-# modify, merge, publish, distribute, sublicense, and/or sell copies of
-# this software without prior written permission from the copyright holder.
-#
-# For licensing inquiries, contact: info@melowsyne.com
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Melowsyne Unipessoal Lda
 
 """Test setup: put the linux_server root on the import path + helpers."""
+import os
 import socket
 import sys
+import tempfile
 from pathlib import Path
+
+# Persist the tests' admin web sessions in a temporary file instead of
+# ./.admin_sessions.json (working directory).
+os.environ.setdefault("FOUNTAIN_SESSION_FILE",
+                      os.path.join(tempfile.mkdtemp(prefix="fountain_test_"),
+                                   "admin_sessions.json"))
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
